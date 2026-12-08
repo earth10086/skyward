@@ -130,7 +130,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build kernel (Image + modules + Module.symvers)
+      - name: Prepare kernel build (Image + Module.symvers only)
         working-directory: /tmp/kernel
         env:
           KBUILD_BUILD_USER: "403Forbidden"
@@ -139,10 +139,12 @@ jobs:
           set -euo pipefail
           make ARCH=arm64 LLVM=1 gki_defconfig
           JOBS="$(nproc)"
-          echo "building kernel with ${JOBS} jobs"
-          make ARCH=arm64 LLVM=1 -j"$JOBS" Image Image.lz4 modules
+          echo "preparing kernel build with ${JOBS} jobs"
+          # We only need the kernel image and Module.symvers to build external
+          # vendor modules; compiling every in-tree module is unnecessary.
+          make ARCH=arm64 LLVM=1 -j"$JOBS" Image modules_prepare
           echo "KERNEL_RELEASE=$(cat include/config/kernel.release)" >> "$GITHUB_ENV"
-          ls -la arch/arm64/boot/Image arch/arm64/boot/Image.lz4 Module.symvers
+          ls -la arch/arm64/boot/Image Module.symvers
 
       - name: Check out vendor module source
         run: |
