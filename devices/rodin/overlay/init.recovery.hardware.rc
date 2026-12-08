@@ -1,6 +1,6 @@
 # Skyward: the stock vendor_boot recovery ramdisk only starts fastbootd.
-# Add a recovery service and, once the boot trigger fires, stop fastbootd
-# and start Skyward instead.
+# Add a recovery service and, once the boot trigger fires, stop fastbootd,
+# load the touch/haptic stack, and start Skyward.
 on early-init
     setenforce 0
 
@@ -12,4 +12,7 @@ service recovery /system/bin/recovery
 
 on boot
     stop vendor.fastboot-default
+    # Load the touch controller and haptic motor modules, and start
+    # TouchReport, before Skyward asks for the force-feedback input device.
+    exec u:r:recovery:s0 root root -- /system/bin/sh /system/bin/skyward-touch-load.sh
     start recovery
