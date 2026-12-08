@@ -1,12 +1,12 @@
 name: Build
 
 # Manually build the Skyward recovery vendor_boot image for rodin
-# (Redmi Turbo 4) and publish a timestamped release.
+# (Redmi Turbo 4), optionally sync with upstream kirklin/skyward first.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,69 +16,94 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: Lint and test
+  sync-build-release:
+    name: Sync upstream, build rodin, and release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Record baseline commit
+        id: baseline
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch upstream skyward to another directory
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/upstream-skyward
+          git clone --depth=1 https://github.com/kirklin/skyward.git /tmp/upstream-skyward
+
+      - name: Check if upstream update is needed
+        id: check
+        run: |
+          set -euo pipefail
+          upstream=$(git -C /tmp/upstream-skyward rev-parse HEAD)
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with upstream ($upstream)."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream update available: $upstream"
+          fi
+
+      - name: Apply upstream sync while keeping rodin adaptations
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          # Paths that contain rodin-specific adaptations. They are backed up
+          # and restored after rsync so upstream never overwrites them.
+          tar -czf /tmp/rodin-protected.tar.gz \
+            devices/rodin.toml \
+            devices/rodin \
+            tools/rodin \
+            .github/workflows/build.yml
+          # Mirror upstream into the working tree, excluding the local .git.
+          rsync -a --delete --exclude='.git' /tmp/upstream-skyward/ ./
+          # Restore rodin adaptations.
+          tar -xzf /tmp/rodin-protected.tar.gz
+          rm -rf /tmp/upstream-skyward /tmp/rodin-protected.tar.gz
+
       - uses: ./.github/actions/setup
+
       - name: Lint what runs on the computer
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
       - name: Test
         run: cargo test --locked --workspace
+
       - name: Lint what runs on the phone
         run: cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
 
-  tools:
-    name: Build the recovery service and the packer
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
+
       # It runs as a second system's first program, before any library is
       # there to load.
       - name: Build the second system's first program, static
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
+
       - name: Build the packer
         run: cargo build --locked --release -p skyward-pack
+
       - name: Gather them
         run: |
           mkdir -p tools
           cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
           cp target/system-init/aarch64-linux-android/release/system-init tools/
           chmod +x tools/skyward tools/system-init
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tools
-          path: tools/
-          if-no-files-found: error
-          retention-days: 1
 
-  vendor-boot:
-    name: vendor_boot for rodin
-    needs: [tools]
-    runs-on: ubuntu-24.04
-    outputs:
-      name: ${{ steps.build.outputs.name }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - uses: actions/download-artifact@v8
-        with:
-          name: tools
-          path: tools
-      - name: Make the tools runnable
-        run: chmod +x tools/skyward tools/system-init tools/rodin/build-rodin.sh
       - name: Build rodin vendor_boot
         id: build
         run: |
+          set -euo pipefail
           ts=$(date -u +%Y%m%d-%H%M%S)
           name="skyward-$ts-rodin-vendor_boot"
           mkdir -p out
+          chmod +x tools/rodin/build-rodin.sh
           tools/rodin/build-rodin.sh \
             --base devices/rodin/vendor_boot.img \
             --binary tools/skyward \
@@ -86,40 +111,55 @@ jobs:
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "timestamp=$ts" >> "$GITHUB_OUTPUT"
+
       - name: Zip the image
         working-directory: out
         env:
           NAME: ${{ steps.build.outputs.name }}
         run: zip -9 "$NAME.zip" "$NAME.img"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.build.outputs.name }}
-          path: out/${{ steps.build.outputs.name }}.zip
-          if-no-files-found: error
-          retention-days: 7
 
-  release:
-    name: Publish the release
-    needs: [check, vendor-boot]
-    if: needs.check.result == 'success' && needs.vendor-boot.result == 'success'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.vendor-boot.outputs.name }}
-          path: images
+      - name: Mark build as successful
+        id: build_ok
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Rollback upstream sync on build failure
+        if: failure() && steps.check.outputs.needed == 'true' && steps.build_ok.outputs.ok != 'true'
+        run: |
+          set -euo pipefail
+          echo "Build failed; abandoning upstream sync."
+          git reset --hard ${{ steps.baseline.outputs.commit }}
+          git clean -fd
+          exit 1
+
+      - name: Commit and push upstream sync on success
+        if: steps.check.outputs.needed == 'true' && steps.build_ok.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "sync: merge upstream kirklin/skyward@${{ steps.check.outputs.upstream }}"
+          git push origin main
+
       - name: Sum the zips
-        working-directory: images
-        run: sha256sum -- *.zip > SHA256SUMS
+        working-directory: out
+        env:
+          NAME: ${{ steps.build.outputs.name }}
+        run: sha256sum -- "$NAME.zip" > SHA256SUMS
+
       - name: Publish the release
+        if: steps.build_ok.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           model=$(python3 -c 'import tomllib; print(tomllib.load(open("devices/rodin.toml", "rb"))["device"]["model"])')
-          zip=$(ls images/skyward-*-rodin-vendor_boot.zip)
-          ts=$(basename "$zip" .zip | sed 's/skyward-\(.*\)-rodin-vendor_boot/\1/')
-          gh release create "rodin-$ts" --title "Rodin build $ts" --generate-notes --prerelease "$zip#$model (rodin)" images/SHA256SUMS
+          ts="${{ steps.build.outputs.timestamp }}"
+          name="${{ steps.build.outputs.name }}"
+          gh release create "rodin-$ts" \
+            --title "Rodin build $ts" \
+            --generate-notes \
+            --prerelease \
+            "out/$name.zip#$model (rodin)" \
+            out/SHA256SUMS
