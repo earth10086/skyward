@@ -281,15 +281,11 @@ def build_vendor_boot(
     out[ramdisk_section_offset : ramdisk_section_offset + vendor_ramdisk_size] = new_ramdisk_section
     out[dtb_offset : dtb_offset + len(dtb)] = dtb
     # Rebuild ramdisk table with updated offsets/sizes.
+    new_table = bytearray(table)
     for i, e in enumerate(table_entries):
-        eoff = table_offset + i * info["vendor_ramdisk_table_entry_size"]
-        struct.pack_into("<III", out, eoff, e["size"], e["offset"], e["type"])
-        # name and board_id are already there from original table, copy them.
-        orig_eoff = info["table_offset"] + i * info["vendor_ramdisk_table_entry_size"]
-        out[eoff + 12 : eoff + RAMDISK_TABLE_ENTRY_V4_SIZE] = info["raw"][
-            orig_eoff + 12 : orig_eoff + RAMDISK_TABLE_ENTRY_V4_SIZE
-        ]
-    out[table_offset : table_offset + len(table)] = table
+        eoff = i * info["vendor_ramdisk_table_entry_size"]
+        struct.pack_into("<III", new_table, eoff, e["size"], e["offset"], e["type"])
+    out[table_offset : table_offset + len(table)] = new_table
     out[bootconfig_offset : bootconfig_offset + len(bootconfig)] = bootconfig
     return bytes(out)
 
