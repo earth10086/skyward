@@ -1,3 +1,15 @@
-# Skyward: the stock recovery's rules were written for its own service.
+# Skyward: the stock vendor_boot recovery ramdisk only starts fastbootd.
+# Add a recovery service and, once the boot trigger fires, stop fastbootd
+# and start Skyward instead.
 on early-init
     setenforce 0
+
+service recovery /system/bin/recovery
+    class core
+    seclabel u:r:recovery:s0
+    user root
+    group root
+
+on boot
+    stop vendor.fastboot-default
+    start recovery
