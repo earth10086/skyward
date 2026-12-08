@@ -1,0 +1,3 @@
+# Skyward: the stock recovery's rules were written for its own service.
+on early-init
+    setenforce 0

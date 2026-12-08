@@ -1033,6 +1033,36 @@ mod tests {
     }
 
     #[test]
+    fn rodin_loads_drivers_from_the_stock_vendor_boot() {
+        let cfg = DeviceConfig::parse(include_str!("../../../devices/rodin.toml")).unwrap();
+        assert_eq!(cfg.device.codename, "rodin");
+        assert_eq!(cfg.device.model, "Redmi Turbo 4");
+        let soc = cfg.device.soc.expect("rodin names its SoC");
+        assert_eq!(soc.en, "Dimensity 8400-Ultra Mobile Platform");
+        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1220, 2712, 480));
+        assert!(cfg.modules.sources.iter().any(|s| s == "system_dlkm"), "rodin's WLAN modules come from system_dlkm");
+        assert!(cfg.modules.load.is_empty(), "the touch and WiFi modules are loaded by services");
+        assert_eq!(cfg.services.len(), 2, "touch loader and WiFi loader");
+        assert_eq!(cfg.services[0].path, "/system/bin/skyward-touch-load.sh");
+        assert!(cfg.services[0].oneshot);
+        assert_eq!(cfg.services[0].groups, ["root", "input", "system"]);
+        assert_eq!(cfg.services[1].path, "/system/bin/skyward-wifi-load.sh");
+        assert!(cfg.services[1].oneshot);
+        assert_eq!(cfg.services[1].groups, ["root", "system", "wifi"]);
+        let wlan = cfg.wlan.expect("rodin brings up WLAN");
+        assert_eq!(wlan.interface, "wlan0");
+        assert_eq!(wlan.supplicant, "/system/bin/skyward-wpa.sh");
+        assert_eq!(wlan.libraries, ["/system/lib64", "/vendor/lib64"]);
+        assert_eq!(wlan.service, "android.hardware.wifi.supplicant.ISupplicant/default");
+        assert_eq!(wlan.probe, "http://connect.rom.miui.com/generate_204");
+        let haptics = cfg.haptics.expect("rodin has a haptics motor");
+        assert_eq!(haptics.resonance, "/sys/bus/i2c/devices/0-006b/f0");
+        assert_eq!(haptics.strength, Strength { lightest: 0.25, strongest: 0.75 });
+        assert_eq!(cfg.update.expect("its update server is known").server, "https://update.miui.com/updates/miotaV3.php");
+        assert_eq!(cfg.stock, None, "rodin is built from a vendor_boot image, not a stock recovery package");
+    }
+
+    #[test]
     fn services_use_the_partitions_they_run_from() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         let [report, sensor] = &cfg.services[..] else { panic!("ishtar keeps its two touch programs running") };

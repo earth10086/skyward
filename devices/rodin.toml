@@ -1,0 +1,99 @@
+[device]
+codename = "rodin"
+brand = "Redmi"
+model = "Redmi Turbo 4"
+ab = true
+# The PMIC power key does not wake this phone from s2idle in the recovery, so
+# the screen going off puts only the backlight out, and the power key always
+# lights it again.
+sleep = false
+soc = { hans = "天玑8400-Ultra 移动平台", hant = "天璣8400-Ultra 行動平台", en = "Dimensity 8400-Ultra Mobile Platform" }
+os_version_prop = "ro.mi.os.version.incremental"
+
+[display]
+# The panel's own mode, vendor.display.default_resolution in the recovery
+# ramdisk's prop.default, 1220 by 2712, at the density the same file gives
+# ro.sf.lcd_density, 480.
+width = 1220
+height = 2712
+density = 480
+diagonal = 6.67
+corner_radius = 100
+
+[modules]
+# The recovery ramdisk carries the modules the phone's own recovery loads in
+# vendor_boot; the rest are on the partitions the system mounts.
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+# The touchscreen modules are loaded by the service below, after the stock
+# recovery's own modules.load.recovery has brought up the IPI and bus layers
+# they depend on.
+load = []
+
+# The touchscreen: the patched stock modules bring the controller up on its
+# AP-side path, and Xiaomi's TouchReport turns its raw frames into the input
+# events the recovery reads. The loader runs once and hands the rest to a
+# background process, so a slow controller probe cannot hold up the UI.
+[[service]]
+path = "/system/bin/skyward-touch-load.sh"
+oneshot = true
+user = "root"
+groups = ["root", "input", "system"]
+
+# The WiFi stack: the patched wlan driver powers Connsys in its probe and
+# creates wlan0; Skyward then starts the phone's own supplicant.
+[[service]]
+path = "/system/bin/skyward-wifi-load.sh"
+oneshot = true
+user = "root"
+groups = ["root", "system", "wifi"]
+
+[wlan]
+modules = []
+interface = "wlan0"
+# The wrapper starts the phone's own supplicant with the shim that lets its
+# AIDL registration, which a recovery has no service directory for, report
+# success. The recovery drives it over the control socket it is given.
+supplicant = "/system/bin/skyward-wpa.sh"
+# The recovery's own libraries first: the phone's supplicant is built
+# against the same release, and the vendor partition's older copies leave
+# its AIDL interface missing symbols the recovery's binder has.
+libraries = ["/system/lib64", "/vendor/lib64"]
+service = "android.hardware.wifi.supplicant.ISupplicant/default"
+probe = "http://connect.rom.miui.com/generate_204"
+
+# The SIH6887 motor, played through the kernel's force-feedback events. Its
+# driver reports the resonant frequency in tenths of a hertz in f0.
+[haptics]
+resonance = "/sys/bus/i2c/devices/0-006b/f0"
+strength = { lightest = 0.25, strongest = 0.75 }
+
+
+# The update server the stock updater of the Chinese system asks.
+[update]
+server = "https://update.miui.com/updates/miotaV3.php"
+
+# The baseband's settings and the sensors' calibration, on the partitions
+# MediaTek phones keep them in.
+[backup]
+efs = ["nvdata", "nvcfg", "protect1", "protect2", "persist"]
+data_skipped = [
+    "vendor/mitee",
+    "vendor/thh",
+    "vendor/fingerprint",
+    "vendor/fpdata",
+    "vendor/misc/mi_fp",
+]
+
+# Where the phone's own programs keep logs in the data partition.
+[wipe]
+logs = [
+    "/data/miuilog",
+    "/data/vendor/log",
+    "/data/vendor/tombstones",
+    "/data/vendor/ramdump",
+    "/data/vendor/ssrdump",
+    "/data/vendor/wlan_logs",
+    "/data/vendor/mtklog",
+    "/data/vendor/aee_exp",
+    "/data/vendor/connsyslog",
+]

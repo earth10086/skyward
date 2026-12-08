@@ -14,6 +14,10 @@ on:
         description: The codename of the one device to build for; every device when empty
         required: false
         default: ""
+      rodin_base_url:
+        description: URL of the stock rodin vendor_boot.img to build from (required for rodin)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -101,7 +105,8 @@ jobs:
             test -f "devices/$DEVICE.toml"
             echo "devices=$(jq -nc --arg device "$DEVICE" '[$device]')" >> "$GITHUB_OUTPUT"
           else
-            echo "devices=$(basename -s .toml devices/*.toml | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+            # rodin is built from a vendor_boot image, not a recovery partition.
+            echo "devices=$(basename -s .toml devices/*.toml | grep -v '^rodin$' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           fi
 
   recovery:
@@ -166,10 +171,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  vendor-boot:
+    name: vendor_boot for rodin
+    needs: [tools]
+    if: github.event.inputs.rodin_base_url != '' || vars.RODIN_VENDOR_BOOT_URL != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools
+          path: tools
+      - name: Make the tools runnable
+        run: chmod +x tools/skyward tools/system-init
+      - name: Fetch the stock vendor_boot image
+        env:
+          INPUT_URL: ${{ inputs.rodin_base_url }}
+          VAR_URL: ${{ vars.RODIN_VENDOR_BOOT_URL }}
+        run: |
+          mkdir -p stock
+          url="${INPUT_URL:-$VAR_URL}"
+          curl -fL -o stock/rodin-vendor_boot.img "$url"
+      - name: Build rodin vendor_boot
+        id: build
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
+          name="skyward-$version-rodin-vendor_boot"
+          mkdir -p out
+          tools/rodin/build-rodin.sh \
+            --base stock/rodin-vendor_boot.img \
+            --binary tools/skyward \
+            --system-init tools/system-init \
+            --out "out/$name.img"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Zip the image
+        working-directory: out
+        env:
+          NAME: ${{ steps.build.outputs.name }}
+        run: zip -9 "$NAME.zip" "$NAME.img"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ steps.build.outputs.name }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish the release
-    if: github.ref_type == 'tag'
-    needs: [tag, check, recovery]
+    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && needs.recovery.result == 'success' && (needs.vendor-boot.result == 'success' || needs.vendor-boot.result == 'skipped')
+    needs: [tag, check, recovery, vendor-boot]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -199,7 +250,11 @@ jobs:
           for config in devices/*.toml; do
             device=$(basename "$config" .toml)
             model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
-            zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
+            if [ "$device" = "rodin" ]; then
+              zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-vendor_boot.zip)
+            else
+              zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
+            fi
             zips+=("$zip#$model ($device)")
           done
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS
