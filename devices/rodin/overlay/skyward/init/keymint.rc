@@ -1,8 +1,13 @@
 # MediaTek/MItee secure services for rodin decryption.
 # These live in the recovery ramdisk under /skyward because the vendor
 # partition is mounted later and does not carry them.
+#
+# rodin's MItee TEE authenticates client applications by their executable
+# path; only paths under /vendor/bin/ and /vendor/bin/hw/ are trusted.
+# Bind-mount the binaries from /skyward/bin/ onto those trusted paths
+# before starting the services.
 
-service tee-supplicant /skyward/bin/tee-supplicant
+service tee-supplicant /vendor/bin/tee-supplicant
     class core
     user system
     group system secure_element nfc
@@ -11,7 +16,7 @@ service tee-supplicant /skyward/bin/tee-supplicant
     seclabel u:r:recovery:s0
     disabled
 
-service vendor.keymint-mitee /skyward/bin/android.hardware.security.keymint@3.0-service.mitee
+service vendor.keymint-mitee /vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee
     class early_hal
     user system
     group system drmrpc
@@ -22,7 +27,7 @@ service vendor.keymint-mitee /skyward/bin/android.hardware.security.keymint@3.0-
     seclabel u:r:recovery:s0
     disabled
 
-service vendor.gatekeeper_mitee /skyward/bin/android.hardware.gatekeeper-service.mitee
+service vendor.gatekeeper_mitee /vendor/bin/hw/android.hardware.gatekeeper-service.mitee
     class hal
     user system
     group system
@@ -32,7 +37,7 @@ service vendor.gatekeeper_mitee /skyward/bin/android.hardware.gatekeeper-service
     seclabel u:r:recovery:s0
     disabled
 
-service vendor.secure_element_hal_service /skyward/bin/vendor.xiaomi.hardware.secure_element-service
+service vendor.secure_element_hal_service /vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service
     class hal
     user system
     group system secure_element nfc
@@ -43,7 +48,7 @@ service vendor.secure_element_hal_service /skyward/bin/vendor.xiaomi.hardware.se
     seclabel u:r:recovery:s0
     disabled
 
-service vendor.weaver_nxp /skyward/bin/android.hardware.weaver-service.nxp
+service vendor.weaver_nxp /vendor/bin/hw/android.hardware.weaver-service.nxp
     class hal
     user 2902
     group system drmrpc
@@ -70,6 +75,16 @@ on fs
     chown system system /dev/ufs-bsg0
     setprop vendor.teefs_state ready
     setprop ro.hardware.gatekeeper mitee
+
+    # Bind-mount MItee CA binaries onto the trusted vendor paths.
+    mkdir /vendor/bin 0755 root root
+    mkdir /vendor/bin/hw 0755 root root
+    mount none /skyward/bin/tee-supplicant /vendor/bin/tee-supplicant bind
+    mount none /skyward/bin/android.hardware.security.keymint@3.0-service.mitee /vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee bind
+    mount none /skyward/bin/android.hardware.gatekeeper-service.mitee /vendor/bin/hw/android.hardware.gatekeeper-service.mitee bind
+    mount none /skyward/bin/vendor.xiaomi.hardware.secure_element-service /vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service bind
+    mount none /skyward/bin/android.hardware.weaver-service.nxp /vendor/bin/hw/android.hardware.weaver-service.nxp bind
+
     start tee-supplicant
 
 on property:init.svc.tee-supplicant=running
