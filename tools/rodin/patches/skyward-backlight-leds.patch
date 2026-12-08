@@ -1,0 +1,32 @@
+diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
+index 06374c8..c9b0bdf 100644
+--- a/crates/skyward/src/ui.rs
++++ b/crates/skyward/src/ui.rs
+@@ -93,17 +93,22 @@ struct Backlight {
+ impl Backlight {
+     fn open() -> Result<Self> {
+         let mut dirs: Vec<PathBuf> = fs::read_dir("/sys/class/backlight")
+-            .context("read /sys/class/backlight")?
+-            .map(|e| e.map(|e| e.path()))
+-            .collect::<std::io::Result<_>>()?;
++            .and_then(|d| d.map(|e| e.map(|e| e.path())).collect::<std::io::Result<_>>())
++            .unwrap_or_default();
+         dirs.sort();
+         // Qualcomm panels expose panel0-backlight; take it when present.
+         let dir = dirs
+             .iter()
+             .find(|d| d.file_name().is_some_and(|n| n == "panel0-backlight"))
+             .or(dirs.first())
+-            .ok_or_else(|| anyhow!("no backlight device"))?
+-            .clone();
++            .cloned()
++            .or_else(|| {
++                // Some MediaTek devices expose the panel backlight under
++                // /sys/class/leds instead of /sys/class/backlight.
++                let leds = Path::new("/sys/class/leds/lcd-backlight");
++                leds.is_dir().then_some(leds.to_path_buf())
++            })
++            .ok_or_else(|| anyhow!("no backlight device"))?;
+         let read = |name: &str| -> Result<u32> {
+             fs::read_to_string(dir.join(name))
+                 .with_context(|| format!("read {}/{name}", dir.display()))?
