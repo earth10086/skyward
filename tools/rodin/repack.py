@@ -234,27 +234,31 @@ def read_vendor_boot(path: Path):
     }
 
 
-def build_vendor_boot(info, new_ramdisk_section: bytes, new_dtb: bytes | None = None) -> bytes:
+def build_vendor_boot(
+    info, new_ramdisk_section: bytes, new_dtb: bytes | None = None, fragment_sizes=None
+) -> bytes:
     page_size = info["page_size"]
     header_size = info["header_size"]
     dtb = new_dtb if new_dtb is not None else info["dtb"]
     bootconfig = info["bootconfig"]
     table = info["table"]
 
-    # Recompute sizes from fragments.
+    # Recompute sizes from fragments.  If fragment_sizes is supplied it must be
+    # in the same order as info["table_entries"]; otherwise fall back to the
+    # original sizes (only safe when no fragment changed size).
     table_entries = []
     pos = 0
-    for e in info["table_entries"]:
-        frag = new_ramdisk_section[pos : pos + e["size"]]
+    for i, e in enumerate(info["table_entries"]):
+        size = fragment_sizes[i] if fragment_sizes else e["size"]
         table_entries.append(
             {
-                "size": len(frag),
+                "size": size,
                 "offset": pos,
                 "type": e["type"],
                 "name": e["name"],
             }
         )
-        pos += len(frag)
+        pos += size
     vendor_ramdisk_size = len(new_ramdisk_section)
 
     ramdisk_section_offset = align_up(header_size, page_size)
@@ -393,14 +397,25 @@ def main():
     new_recovery_cpio = build_cpio(entries)
     new_recovery_raw = lz4_legacy_compress(new_recovery_cpio)
 
-    # Rebuild ramdisk section.
-    new_ramdisk_section = bytearray(info["ramdisk_section"])
-    start = recovery_entry["offset"]
-    end = start + recovery_entry["size"]
-    new_ramdisk_section[start:end] = new_recovery_raw
+    # Rebuild ramdisk section with the updated recovery fragment and the same
+    # order of fragments, so table offsets stay consistent even if the recovery
+    # fragment grows or shrinks.
+    new_ramdisk_section = bytearray()
+    for e in info["table_entries"]:
+        if e["type"] == 2:
+            new_ramdisk_section.extend(new_recovery_raw)
+        else:
+            frag = info["ramdisk_section"][
+                e["offset"] : e["offset"] + e["size"]
+            ]
+            new_ramdisk_section.extend(frag)
 
     # Rebuild vendor_boot image.
-    img = build_vendor_boot(info, bytes(new_ramdisk_section))
+    fragment_sizes = [
+        len(new_recovery_raw) if e["type"] == 2 else e["size"]
+        for e in info["table_entries"]
+    ]
+    img = build_vendor_boot(info, bytes(new_ramdisk_section), fragment_sizes=fragment_sizes)
 
     args.out.write_bytes(img)
 
