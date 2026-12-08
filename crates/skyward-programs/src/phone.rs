@@ -304,7 +304,7 @@ impl Phone {
     fn read_scripts(&mut self) -> Result<()> {
         let mut waiting: VecDeque<String> = VecDeque::new();
         waiting.extend(self.expand(HARDWARE_SCRIPT));
-        waiting.extend(self.scripts_in("/skyward/init"));
+        waiting.extend(self.scripts_in("/skyward/init")?);
         for partition in &self.partitions {
             let folder = format!("/{}/{SCRIPTS}", partition.name);
             waiting.extend(self.scripts_in(&folder)?);
