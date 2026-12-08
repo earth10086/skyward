@@ -7,11 +7,6 @@ on:
     branches: ["**"]
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      rodin_base_url:
-        description: URL of the stock rodin vendor_boot.img to build from
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -87,7 +82,6 @@ jobs:
   vendor-boot:
     name: vendor_boot for rodin
     needs: [tools]
-    if: github.event.inputs.rodin_base_url != '' || vars.RODIN_VENDOR_BOOT_URL != ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -98,14 +92,6 @@ jobs:
           path: tools
       - name: Make the tools runnable
         run: chmod +x tools/skyward tools/system-init
-      - name: Fetch the stock vendor_boot image
-        env:
-          INPUT_URL: ${{ inputs.rodin_base_url }}
-          VAR_URL: ${{ vars.RODIN_VENDOR_BOOT_URL }}
-        run: |
-          mkdir -p stock
-          url="${INPUT_URL:-$VAR_URL}"
-          curl -fL -o stock/rodin-vendor_boot.img "$url"
       - name: Build rodin vendor_boot
         id: build
         run: |
@@ -113,7 +99,7 @@ jobs:
           name="skyward-$version-rodin-vendor_boot"
           mkdir -p out
           tools/rodin/build-rodin.sh \
-            --base stock/rodin-vendor_boot.img \
+            --base devices/rodin/vendor_boot.img \
             --binary tools/skyward \
             --system-init tools/system-init \
             --out "out/$name.img"
@@ -132,7 +118,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && (needs.vendor-boot.result == 'success' || needs.vendor-boot.result == 'skipped')
+    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && needs.vendor-boot.result == 'success'
     needs: [tag, check, vendor-boot]
     runs-on: ubuntu-24.04
     permissions:
