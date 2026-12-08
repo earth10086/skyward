@@ -391,8 +391,15 @@ def main():
     prop_default = next((e for e in entries if e.name == "prop.default"), None)
     if prop_default:
         props = prop_default.data.decode("utf-8", errors="replace")
-        # Remove existing ro.build.version entries to avoid update_engine checks.
-        lines = [l for l in props.splitlines() if not l.startswith("ro.build.version.")]
+        # Only remove the version fields that Skyward fills from the installed
+        # system at runtime. Leave ro.build.version.sdk and other version
+        # properties alone; HAL services (e.g. WiFi supplicant) need them.
+        strip = {
+            "ro.build.version.release",
+            "ro.build.version.security_patch",
+            "ro.vendor.build.security_patch",
+        }
+        lines = [l for l in props.splitlines() if l.split("=", 1)[0] not in strip]
         lines.extend(
             [
                 "ro.secure=0",
@@ -404,6 +411,10 @@ def main():
         new_props = "\n".join(lines) + "\n"
         prop_default.data = new_props.encode("utf-8")
         prop_default.size = len(prop_default.data)
+
+    # Remove stock recovery UI resources that are not used by Skyward and only
+    # bloat the ramdisk. In the cpio the paths are res/, res/images/, ...
+    entries = [e for e in entries if not (e.name == "res" or e.name.startswith("res/"))]
 
     # Rebuild recovery cpio and recompress.
     new_recovery_cpio = build_cpio(entries)
