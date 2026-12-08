@@ -290,6 +290,38 @@ def build_vendor_boot(
     return bytes(out)
 
 
+def apply_overlay(entries: list[CpioEntry], overlay_dir: Path, executable_prefixes: tuple[str, ...] = ()):
+    """Apply files from overlay_dir onto the given cpio entries in place."""
+    for root, _, files in os.walk(overlay_dir):
+        for fname in files:
+            src = Path(root) / fname
+            rel = src.relative_to(overlay_dir).as_posix()
+            mode = 0o100755 if rel.startswith(executable_prefixes) else 0o100644
+            replace_or_add_in(entries, rel, mode, src.read_bytes())
+
+
+def replace_or_add_in(entries: list[CpioEntry], name: str, mode: int, data: bytes):
+    """Ensure parent dirs exist and replace or add a file in a cpio entry list."""
+    parent = Path(name).parent.as_posix()
+    while parent and parent != ".":
+        found = False
+        for e in entries:
+            if e.name == parent:
+                found = True
+                break
+        if not found:
+            entries.insert(-1, CpioEntry(parent, 0o40755, 0, b""))
+        parent = Path(parent).parent.as_posix() if parent else ""
+
+    for e in entries:
+        if e.name == name:
+            e.mode = mode
+            e.size = len(data)
+            e.data = data
+            return
+    entries.insert(-1, CpioEntry(name, mode, len(data), data))
+
+
 def add_avb_footer(image_path: Path, partition_size: int, fingerprint: str):
     avbtool = Path(__file__).with_name("avbtool.py")
     if not avbtool.exists():
@@ -319,7 +351,8 @@ def main():
     parser.add_argument("--binary", required=True, type=Path, help="Skyward recovery binary (aarch64)")
     parser.add_argument("--system-init", required=True, type=Path, help="skyward-system-init binary")
     parser.add_argument("--config", required=True, type=Path, help="devices/rodin.toml")
-    parser.add_argument("--overlay", type=Path, help="Directory with extra ramdisk files")
+    parser.add_argument("--overlay", type=Path, help="Directory with extra recovery ramdisk files")
+    parser.add_argument("--platform-overlay", type=Path, help="Directory with extra platform ramdisk files (e.g. kernel modules)")
     parser.add_argument("--font", required=True, type=Path, help="MiSansVF.ttf")
     parser.add_argument("--mono", required=True, type=Path, help="KirkMono-Regular.ttf")
     parser.add_argument("--mono-license", required=True, type=Path, help="KirkMono-OFL.txt")
@@ -340,52 +373,27 @@ def main():
     recovery_cpio = lz4_legacy_decompress(recovery_raw)
     entries = parse_cpio(recovery_cpio)
 
-    def replace_or_add(name: str, mode: int, data: bytes):
-        # Ensure every parent directory exists as an explicit directory entry.
-        # The stock vendor_boot ramdisk already has entries for system/,
-        # system/bin/, etc., but Skyward adds files under new directories
-        # (skyward/, skyward/touch/, ...).  Some initramfs unpackers skip
-        # files whose parent directory is not declared in the cpio.
-        parent = Path(name).parent.as_posix()
-        while parent and parent != ".":
-            found = False
-            for e in entries:
-                if e.name == parent:
-                    found = True
-                    break
-            if not found:
-                entries.insert(-1, CpioEntry(parent, 0o40755, 0, b""))
-            parent = Path(parent).parent.as_posix() if parent else ""
-
-        for e in entries:
-            if e.name == name:
-                e.mode = mode
-                e.size = len(data)
-                e.data = data
-                return
-        entries.insert(-1, CpioEntry(name, mode, len(data), data))
-
     # Inject Skyward and its configuration.
-    replace_or_add("system/bin/recovery", 0o100755, args.binary.read_bytes())
-    replace_or_add("skyward/device.toml", 0o100644, args.config.read_bytes())
-    replace_or_add("skyward/system-init", 0o100755, args.system_init.read_bytes())
-    replace_or_add("skyward/MiSansVF.ttf", 0o100644, args.font.read_bytes())
-    replace_or_add("skyward/KirkMono-Regular.ttf", 0o100644, args.mono.read_bytes())
-    replace_or_add("skyward/KirkMono-OFL.txt", 0o100644, args.mono_license.read_bytes())
+    replace_or_add_in(entries, "system/bin/recovery", 0o100755, args.binary.read_bytes())
+    replace_or_add_in(entries, "skyward/device.toml", 0o100644, args.config.read_bytes())
+    replace_or_add_in(entries, "skyward/system-init", 0o100755, args.system_init.read_bytes())
+    replace_or_add_in(entries, "skyward/MiSansVF.ttf", 0o100644, args.font.read_bytes())
+    replace_or_add_in(entries, "skyward/KirkMono-Regular.ttf", 0o100644, args.mono.read_bytes())
+    replace_or_add_in(entries, "skyward/KirkMono-OFL.txt", 0o100644, args.mono_license.read_bytes())
 
     # Link the install-script commands to the recovery binary.
     recovery = "recovery"
     for cmd in ["system/bin/7za", "system/bin/avbctl", "system/bin/resetprop", "system/bin/unzip", "system/bin/zstd"]:
-        replace_or_add(cmd, 0o120777, f"../bin/{recovery}".encode("utf-8"))
+        replace_or_add_in(entries, cmd, 0o120777, f"../bin/{recovery}".encode("utf-8"))
 
-    # Apply overlay files.
+    # Apply recovery overlay files.
     if args.overlay:
         for root, _, files in os.walk(args.overlay):
             for fname in files:
                 src = Path(root) / fname
                 rel = src.relative_to(args.overlay).as_posix()
                 mode = 0o100755 if rel.startswith(("system/bin/", "skyward/bin/")) else 0o100644
-                replace_or_add(rel, mode, src.read_bytes())
+                replace_or_add_in(entries, rel, mode, src.read_bytes())
 
     # Update prop.default like skyward-pack recovery does.
     prop_default = next((e for e in entries if e.name == "prop.default"), None)
@@ -420,13 +428,30 @@ def main():
     new_recovery_cpio = build_cpio(entries)
     new_recovery_raw = lz4_legacy_compress(new_recovery_cpio)
 
-    # Rebuild ramdisk section with the updated recovery fragment and the same
-    # order of fragments, so table offsets stay consistent even if the recovery
-    # fragment grows or shrinks.
+    # Rebuild platform ramdisk fragment if --platform-overlay is supplied.
+    platform_raw_map: dict[int, bytes] = {}
+    if args.platform_overlay is not None:
+        platform_entry = next((e for e in table_entries if e["type"] == 1), None)
+        if platform_entry is None:
+            raise ValueError("vendor_boot has no PLATFORM fragment but --platform-overlay was supplied")
+        platform_raw = info["ramdisk_section"][
+            platform_entry["offset"] : platform_entry["offset"] + platform_entry["size"]
+        ]
+        platform_cpio = lz4_legacy_decompress(platform_raw)
+        platform_entries = parse_cpio(platform_cpio)
+        apply_overlay(platform_entries, args.platform_overlay)
+        new_platform_cpio = build_cpio(platform_entries)
+        new_platform_raw = lz4_legacy_compress(new_platform_cpio)
+        platform_raw_map[1] = new_platform_raw
+
+    # Rebuild ramdisk section with the updated fragments in the same order, so
+    # table offsets stay consistent even if fragment sizes change.
     new_ramdisk_section = bytearray()
     for e in info["table_entries"]:
         if e["type"] == 2:
             new_ramdisk_section.extend(new_recovery_raw)
+        elif e["type"] in platform_raw_map:
+            new_ramdisk_section.extend(platform_raw_map[e["type"]])
         else:
             frag = info["ramdisk_section"][
                 e["offset"] : e["offset"] + e["size"]
@@ -434,9 +459,13 @@ def main():
             new_ramdisk_section.extend(frag)
 
     # Rebuild vendor_boot image.
+    def new_fragment_size(etype: int, original: int) -> int:
+        if etype == 2:
+            return len(new_recovery_raw)
+        return len(platform_raw_map.get(etype, b"")) or original
+
     fragment_sizes = [
-        len(new_recovery_raw) if e["type"] == 2 else e["size"]
-        for e in info["table_entries"]
+        new_fragment_size(e["type"], e["size"]) for e in info["table_entries"]
     ]
     img = build_vendor_boot(info, bytes(new_ramdisk_section), fragment_sizes=fragment_sizes)
 

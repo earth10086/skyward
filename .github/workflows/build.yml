@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,9 +17,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  sync-build-release:
-    name: Sync upstream, build rodin, and release
+  sync:
+    name: Sync upstream
     runs-on: ubuntu-24.04
+    outputs:
+      upstream: ${{ steps.check.outputs.upstream }}
+      needed: ${{ steps.check.outputs.needed }}
+      baseline: ${{ steps.baseline.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,6 +71,32 @@ jobs:
           tar -xzf /tmp/rodin-protected.tar.gz
           rm -rf /tmp/upstream-skyward /tmp/rodin-protected.tar.gz
 
+      - name: Commit and push upstream sync
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "sync: merge upstream kirklin/skyward@${{ steps.check.outputs.upstream }}"
+          git push origin main
+
+  build:
+    name: Build rodin ${{ matrix.kernel-flavor }}
+    needs: sync
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel-flavor:
+          - official
+          - 6.6.163
+          - 6.6.164
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: ./.github/actions/setup
 
       - name: Lint what runs on the computer
@@ -103,18 +134,19 @@ jobs:
           cp target/system-init/aarch64-linux-android/release/system-init tools/
           chmod +x tools/skyward tools/system-init
 
-      - name: Build rodin vendor_boot
+      - name: Build rodin vendor_boot (${{ matrix.kernel-flavor }})
         id: build
         run: |
           set -euo pipefail
           ts=$(date -u +%Y%m%d-%H%M%S)
-          name="skyward-$ts-rodin-vendor_boot"
+          name="skyward-$ts-rodin-${{ matrix.kernel-flavor }}-vendor_boot"
           mkdir -p out
           chmod +x tools/rodin/build-rodin.sh
           tools/rodin/build-rodin.sh \
             --base devices/rodin/vendor_boot.img \
             --binary tools/skyward \
             --system-init tools/system-init \
+            --kernel-flavor "${{ matrix.kernel-flavor }}" \
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "timestamp=$ts" >> "$GITHUB_OUTPUT"
@@ -125,48 +157,41 @@ jobs:
           NAME: ${{ steps.build.outputs.name }}
         run: zip -9 "$NAME.zip" "$NAME.img"
 
-      - name: Mark build as successful
-        id: build_ok
-        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: out/${{ steps.build.outputs.name }}.zip
+          if-no-files-found: error
 
-      - name: Rollback upstream sync on build failure
-        if: failure() && steps.check.outputs.needed == 'true' && steps.build_ok.outputs.ok != 'true'
-        run: |
-          set -euo pipefail
-          echo "Build failed; abandoning upstream sync."
-          git reset --hard ${{ steps.baseline.outputs.commit }}
-          git clean -fd
-          exit 1
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Commit and push upstream sync on success
-        if: steps.check.outputs.needed == 'true' && steps.build_ok.outputs.ok == 'true'
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "sync: merge upstream kirklin/skyward@${{ steps.check.outputs.upstream }}"
-          git push origin main
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
 
       - name: Sum the zips
         working-directory: out
-        env:
-          NAME: ${{ steps.build.outputs.name }}
-        run: sha256sum -- "$NAME.zip" > SHA256SUMS
+        run: sha256sum -- *.zip > SHA256SUMS
 
       - name: Publish the release
-        if: steps.build_ok.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          ts=$(date -u +%Y%m%d-%H%M%S)
           model=$(python3 -c 'import tomllib; print(tomllib.load(open("devices/rodin.toml", "rb"))["device"]["model"])')
-          ts="${{ steps.build.outputs.timestamp }}"
-          name="${{ steps.build.outputs.name }}"
           gh release create "rodin-$ts" \
             --title "Rodin build $ts" \
             --generate-notes \
             --prerelease \
-            "out/$name.zip#$model (rodin)" \
+            out/*.zip \
             out/SHA256SUMS
