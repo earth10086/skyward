@@ -7,7 +7,7 @@ service tee-supplicant /skyward/bin/tee-supplicant
     user system
     group system secure_element nfc
     capabilities SYS_RAWIO
-    setenv LD_LIBRARY_PATH /skyward/lib64
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
     seclabel u:r:recovery:s0
     disabled
 
@@ -15,7 +15,7 @@ service vendor.keymint-mitee /skyward/bin/android.hardware.security.keymint@3.0-
     class early_hal
     user system
     group system drmrpc
-    setenv LD_LIBRARY_PATH /skyward/lib64
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
     setenv LD_PRELOAD /skyward/lib64/librodin_libcxx_compat.so
     interface aidl android.hardware.security.keymint.IKeyMintDevice/default
     interface aidl android.hardware.security.keymint.IRemotelyProvisionedComponent/default
@@ -26,7 +26,7 @@ service vendor.gatekeeper_mitee /skyward/bin/android.hardware.gatekeeper-service
     class hal
     user system
     group system
-    setenv LD_LIBRARY_PATH /skyward/lib64
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
     setenv LD_PRELOAD /skyward/lib64/librodin_libcxx_compat.so
     interface aidl android.hardware.gatekeeper.IGatekeeper/default
     seclabel u:r:recovery:s0
@@ -36,7 +36,7 @@ service vendor.secure_element_hal_service /skyward/bin/vendor.xiaomi.hardware.se
     class hal
     user system
     group system secure_element nfc
-    setenv LD_LIBRARY_PATH /skyward/lib64
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
     setenv LD_PRELOAD /skyward/lib64/librodin_libcxx_compat.so
     interface aidl android.hardware.secure_element.ISecureElement/eSE1
     interface aidl android.hardware.secure_element.ISecureElement/eSE2
@@ -48,7 +48,7 @@ service vendor.weaver_nxp /skyward/bin/android.hardware.weaver-service.nxp
     user 2902
     group system drmrpc
     capabilities WAKE_ALARM
-    setenv LD_LIBRARY_PATH /skyward/lib64
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
     setenv LD_PRELOAD /skyward/lib64/librodin_libcxx_compat.so
     interface aidl android.hardware.weaver.IWeaver/default
     seclabel u:r:recovery:s0
