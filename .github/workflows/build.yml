@@ -1,21 +1,15 @@
 name: Build
 
-# Every push is linted and tested, and the recovery is built for every
-# device in devices/, each image zipped. A tag starting with v publishes
-# those zips as a release, each shown as the phone it is for. Run by hand,
-# it can build for one device alone.
+# Lint, test, and build the Skyward recovery vendor_boot image for rodin
+# (Redmi Turbo 4). A tag starting with v publishes the rodin zip as a release.
 on:
   push:
     branches: ["**"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      device:
-        description: The codename of the one device to build for; every device when empty
-        required: false
-        default: ""
       rodin_base_url:
-        description: URL of the stock rodin vendor_boot.img to build from (required for rodin)
+        description: URL of the stock rodin vendor_boot.img to build from
         required: false
         default: ""
 
@@ -90,87 +84,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  devices:
-    name: List the devices
-    runs-on: ubuntu-24.04
-    outputs:
-      devices: ${{ steps.list.outputs.devices }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env:
-          DEVICE: ${{ inputs.device }}
-        run: |
-          if [ -n "$DEVICE" ]; then
-            test -f "devices/$DEVICE.toml"
-            echo "devices=$(jq -nc --arg device "$DEVICE" '[$device]')" >> "$GITHUB_OUTPUT"
-          else
-            # rodin is built from a vendor_boot image, not a recovery partition.
-            echo "devices=$(basename -s .toml devices/*.toml | grep -v '^rodin$' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-          fi
-
-  recovery:
-    name: Recovery for ${{ matrix.device }}
-    needs: [tools, devices]
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ${{ fromJSON(needs.devices.outputs.devices) }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: tools
-          path: tools
-      - name: Make the tools runnable
-        run: chmod +x tools/skyward tools/skyward-pack
-      - name: Read the stock build the recovery is made on
-        id: stock
-        run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
-      - name: Restore the stock recovery
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: stock/recovery.img
-          key: stock-recovery-${{ steps.stock.outputs.recovery }}
-      # Only what the recovery partition takes is read of the package,
-      # which is several gigabytes in all.
-      - name: Take the recovery partition out of the stock package
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" --out stock/recovery.img
-      - name: Check the stock recovery
-        env:
-          RECOVERY: ${{ steps.stock.outputs.recovery }}
-        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
-      - name: Pack the recovery
-        id: pack
-        env:
-          DEVICE: ${{ matrix.device }}
-          STOCK: ${{ steps.stock.outputs.version }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
-          name="skyward-$version-$DEVICE-$STOCK"
-          mkdir out
-          tools/skyward-pack recovery --stock stock/recovery.img --binary tools/skyward --system-init tools/system-init \
-            --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
-            --mono-license resources/fonts/KirkMono-OFL.txt --out "out/$name.img"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-      # The image is the whole partition, flashed as it is, and most of it
-      # is the room the recovery leaves empty; it is handed out zipped.
-      - name: Zip the image
-        working-directory: out
-        env:
-          NAME: ${{ steps.pack.outputs.name }}
-        run: zip -9 "$NAME.zip" "$NAME.img"
-      # The artifact takes the zip's name.
-      - uses: actions/upload-artifact@v7
-        with:
-          path: out/${{ steps.pack.outputs.name }}.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
   vendor-boot:
     name: vendor_boot for rodin
     needs: [tools]
@@ -219,16 +132,13 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && needs.recovery.result == 'success' && (needs.vendor-boot.result == 'success' || needs.vendor-boot.result == 'skipped')
-    needs: [tag, check, recovery, vendor-boot]
+    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && (needs.vendor-boot.result == 'success' || needs.vendor-boot.result == 'skipped')
+    needs: [tag, check, vendor-boot]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      # The devices' configurations say which phone each zip is for.
       - uses: actions/checkout@v7
-      # Each artifact is a zip, which the download keeps whole under its
-      # name, as it is handed out.
       - uses: actions/download-artifact@v8
         with:
           pattern: skyward-*
@@ -238,23 +148,11 @@ jobs:
       - name: Sum the zips
         working-directory: images
         run: sha256sum -- *.zip > SHA256SUMS
-      # Each zip shows on the release as the phone it is for, its model and
-      # then its codename, which is how people look for theirs; a device
-      # whose zip is missing stops the release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          zips=()
-          for config in devices/*.toml; do
-            device=$(basename "$config" .toml)
-            model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
-            if [ "$device" = "rodin" ]; then
-              zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-vendor_boot.zip)
-            else
-              zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
-            fi
-            zips+=("$zip#$model ($device)")
-          done
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS
+          model=$(python3 -c 'import tomllib; print(tomllib.load(open("devices/rodin.toml", "rb"))["device"]["model"])')
+          zip=$(ls images/skyward-"$GITHUB_REF_NAME"-rodin-vendor_boot.zip)
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "$zip#$model (rodin)" images/SHA256SUMS
