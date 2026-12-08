@@ -1,13 +1,16 @@
-diff --git a/crates/skyward-programs/src/phone.rs b/crates/skyward-programs/src/phone.rs
-index 71dec2c..28a6024 100644
---- a/crates/skyward-programs/src/phone.rs
-+++ b/crates/skyward-programs/src/phone.rs
-@@ -304,7 +304,7 @@ impl Phone {
-     fn read_scripts(&mut self) -> Result<()> {
-         let mut waiting: VecDeque<String> = VecDeque::new();
-         waiting.extend(self.expand(HARDWARE_SCRIPT));
--        waiting.extend(self.scripts_in("/skyward/init"));
-+        waiting.extend(self.scripts_in("/skyward/init")?);
-         for partition in &self.partitions {
-             let folder = format!("/{}/{SCRIPTS}", partition.name);
-             waiting.extend(self.scripts_in(&folder)?);
+diff --git a/crates/skyward-programs/src/secure.rs b/crates/skyward-programs/src/secure.rs
+index 91f5d01..dcc5e14 100644
+--- a/crates/skyward-programs/src/secure.rs
++++ b/crates/skyward-programs/src/secure.rs
+@@ -65,9 +65,10 @@ const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" }
+ /// recovery has to load one: Thales' and NXP's go through Android's secure
+ /// element service, and Goodix's, whose program is named after no maker,
+ /// through Goodix's own.
+-const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
++const WEAVERS: [(&str, Through, Option<Driver>); 4] = [
+     (".thales", Through::ElementService, None),
+     (".nxp-qti", Through::ElementService, Some(NXP_CONTROLLER)),
++    (".nxp", Through::ElementService, Some(NXP_CONTROLLER)),
+     ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
+ ];
+ 
