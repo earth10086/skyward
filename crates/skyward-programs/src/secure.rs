@@ -79,6 +79,10 @@ const LISTENERS: &str = "qseecomd";
 const LISTENERS_READY: &str = "vendor.sys.listeners.registered";
 const OPENERS: [&str; 2] = ["ssgtzd", "hlosminkdaemon"];
 
+/// MediaTek's trusted execution environment supplicant, which some phones
+/// (e.g. rodin) use instead of Qualcomm's listeners/openers.
+const TEE_SUPPLICANT: &str = "tee-supplicant";
+
 /// The directory for hardware services of the older kind, by the name init
 /// knows it under, and the property it sets once it takes calls.
 const HARDWARE_DIRECTORY: &str = "hwservicemanager";
@@ -95,6 +99,7 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 const VENDOR_LIBRARIES: [&str; 3] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
 const ODM_LIBRARIES: [&str; 4] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
 const SYSTEM_LIBRARIES: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
+const SKYWARD_LIBRARIES: [&str; 4] = ["/skyward/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
 
 /// The installed system's folders, where a program on the vendor or the
 /// odm partition finds the few libraries it asks for that none of its own
@@ -113,6 +118,7 @@ pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
     let (own, shared): (&[&str], &[&str]) = match path.split('/').nth(1) {
         Some("vendor") => (&VENDOR_LIBRARIES, &SHARED_LIBRARIES),
         Some("odm") => (&ODM_LIBRARIES, &SHARED_LIBRARIES),
+        Some("skyward") => (&SKYWARD_LIBRARIES, &SHARED_LIBRARIES),
         _ => (&SYSTEM_LIBRARIES, &[]),
     };
     let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
@@ -177,6 +183,10 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
         if let Some(program) = named(phone, opener)? {
             start(&mut out, started(phone, program, Ready::Nothing, Vec::new()));
         }
+    }
+
+    if let Some(tee) = named(phone, TEE_SUPPLICANT)? {
+        start(&mut out, started(phone, tee, Ready::Nothing, Vec::new()));
     }
 
     ensure!(described(phone, Kind::Aidl, KEYS).is_some(), "the phone describes no {KEYS}");

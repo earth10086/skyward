@@ -384,7 +384,7 @@ def main():
             for fname in files:
                 src = Path(root) / fname
                 rel = src.relative_to(args.overlay).as_posix()
-                mode = 0o100755 if rel.startswith("system/bin/") else 0o100644
+                mode = 0o100755 if rel.startswith(("system/bin/", "skyward/bin/")) else 0o100644
                 replace_or_add(rel, mode, src.read_bytes())
 
     # Update prop.default like skyward-pack recovery does.
