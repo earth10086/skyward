@@ -1,11 +1,8 @@
 name: Build
 
-# Lint, test, and build the Skyward recovery vendor_boot image for rodin
-# (Redmi Turbo 4). A tag starting with v publishes the rodin zip as a release.
+# Manually build the Skyward recovery vendor_boot image for rodin
+# (Redmi Turbo 4) and publish a timestamped release.
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -13,31 +10,12 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # A release goes by its tag to whoever downloads it, and a build by the
-  # version built into it, which is what it holds against the newest
-  # release's tag when it looks for an update: a tag naming another
-  # version than the one built would have every phone find an update in
-  # the very build it runs. Such a tag publishes nothing.
-  tag:
-    name: Check that the tag names the version built
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: Hold the tag against the workspace's version
-        run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::the tag is $GITHUB_REF_NAME, and the workspace builds version $version"
-            exit 1
-          fi
-
   check:
     name: Lint and test
     runs-on: ubuntu-24.04
@@ -83,6 +61,8 @@ jobs:
     name: vendor_boot for rodin
     needs: [tools]
     runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.build.outputs.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -95,8 +75,8 @@ jobs:
       - name: Build rodin vendor_boot
         id: build
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
-          name="skyward-$version-rodin-vendor_boot"
+          ts=$(date -u +%Y%m%d-%H%M%S)
+          name="skyward-$ts-rodin-vendor_boot"
           mkdir -p out
           tools/rodin/build-rodin.sh \
             --base devices/rodin/vendor_boot.img \
@@ -104,6 +84,7 @@ jobs:
             --system-init tools/system-init \
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$ts" >> "$GITHUB_OUTPUT"
       - name: Zip the image
         working-directory: out
         env:
@@ -111,15 +92,15 @@ jobs:
         run: zip -9 "$NAME.zip" "$NAME.img"
       - uses: actions/upload-artifact@v7
         with:
+          name: ${{ steps.build.outputs.name }}
           path: out/${{ steps.build.outputs.name }}.zip
-          archive: false
           if-no-files-found: error
           retention-days: 7
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && needs.vendor-boot.result == 'success'
-    needs: [tag, check, vendor-boot]
+    needs: [check, vendor-boot]
+    if: needs.check.result == 'success' && needs.vendor-boot.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -127,10 +108,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: skyward-*
+          name: ${{ needs.vendor-boot.outputs.name }}
           path: images
-          merge-multiple: true
-          skip-decompress: true
       - name: Sum the zips
         working-directory: images
         run: sha256sum -- *.zip > SHA256SUMS
@@ -140,5 +119,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           model=$(python3 -c 'import tomllib; print(tomllib.load(open("devices/rodin.toml", "rb"))["device"]["model"])')
-          zip=$(ls images/skyward-"$GITHUB_REF_NAME"-rodin-vendor_boot.zip)
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "$zip#$model (rodin)" images/SHA256SUMS
+          zip=$(ls images/skyward-*-rodin-vendor_boot.zip)
+          ts=$(basename "$zip" .zip | sed 's/skyward-\(.*\)-rodin-vendor_boot/\1/')
+          gh release create "rodin-$ts" --title "Rodin build $ts" --generate-notes --prerelease "$zip#$model (rodin)" images/SHA256SUMS
