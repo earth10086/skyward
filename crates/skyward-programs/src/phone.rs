@@ -206,9 +206,6 @@ impl Phone {
     /// Where the file a script names `path` is read now; none where it is
     /// on none of the partitions read.
     pub fn locate(&self, path: &str) -> Option<PathBuf> {
-        if path.starts_with("/skyward/") {
-            return Some(PathBuf::from(path));
-        }
         self.within(path).map(|(partition, within)| partition.at.join(within))
     }
 
@@ -297,14 +294,9 @@ impl Phone {
     /// folder, then whatever each script read names, once each. A script
     /// named and not there is passed over, as init passes over it, and so
     /// is one named with a property the phone does not have.
-    ///
-    /// Recovery ramdisk extensions: some phones (e.g. rodin) keep services
-    /// needed for decryption in the recovery ramdisk rather than on the
-    /// vendor/odm partitions, so also read /skyward/init/.
     fn read_scripts(&mut self) -> Result<()> {
         let mut waiting: VecDeque<String> = VecDeque::new();
         waiting.extend(self.expand(HARDWARE_SCRIPT));
-        waiting.extend(self.scripts_in("/skyward/init")?);
         for partition in &self.partitions {
             let folder = format!("/{}/{SCRIPTS}", partition.name);
             waiting.extend(self.scripts_in(&folder)?);
@@ -398,15 +390,6 @@ impl Phone {
                 for described in description::read(&text).with_context(|| format!("read {}", in_its_place.as_deref().unwrap_or(&named)))? {
                     self.services.push(Service { described, file: named.clone() });
                 }
-            }
-        }
-        let recovery_vintf = Path::new("/skyward/vintf");
-        for file in files_in(recovery_vintf, "xml")? {
-            let at = recovery_vintf.join(&file);
-            let named = format!("/skyward/vintf/{file}");
-            let text = fs::read_to_string(&at).with_context(|| format!("read {}", at.display()))?;
-            for described in description::read(&text).with_context(|| format!("read {named}"))? {
-                self.services.push(Service { described, file: named.clone() });
             }
         }
         Ok(())

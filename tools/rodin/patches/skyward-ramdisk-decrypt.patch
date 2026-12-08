@@ -1,5 +1,50 @@
+diff --git a/crates/skyward-programs/src/phone.rs b/crates/skyward-programs/src/phone.rs
+index ad4a541..28a6024 100644
+--- a/crates/skyward-programs/src/phone.rs
++++ b/crates/skyward-programs/src/phone.rs
+@@ -206,6 +206,9 @@ impl Phone {
+     /// Where the file a script names `path` is read now; none where it is
+     /// on none of the partitions read.
+     pub fn locate(&self, path: &str) -> Option<PathBuf> {
++        if path.starts_with("/skyward/") {
++            return Some(PathBuf::from(path));
++        }
+         self.within(path).map(|(partition, within)| partition.at.join(within))
+     }
+ 
+@@ -294,9 +297,14 @@ impl Phone {
+     /// folder, then whatever each script read names, once each. A script
+     /// named and not there is passed over, as init passes over it, and so
+     /// is one named with a property the phone does not have.
++    ///
++    /// Recovery ramdisk extensions: some phones (e.g. rodin) keep services
++    /// needed for decryption in the recovery ramdisk rather than on the
++    /// vendor/odm partitions, so also read /skyward/init/.
+     fn read_scripts(&mut self) -> Result<()> {
+         let mut waiting: VecDeque<String> = VecDeque::new();
+         waiting.extend(self.expand(HARDWARE_SCRIPT));
++        waiting.extend(self.scripts_in("/skyward/init")?);
+         for partition in &self.partitions {
+             let folder = format!("/{}/{SCRIPTS}", partition.name);
+             waiting.extend(self.scripts_in(&folder)?);
+@@ -392,6 +400,15 @@ impl Phone {
+                 }
+             }
+         }
++        let recovery_vintf = Path::new("/skyward/vintf");
++        for file in files_in(recovery_vintf, "xml")? {
++            let at = recovery_vintf.join(&file);
++            let named = format!("/skyward/vintf/{file}");
++            let text = fs::read_to_string(&at).with_context(|| format!("read {}", at.display()))?;
++            for described in description::read(&text).with_context(|| format!("read {named}"))? {
++                self.services.push(Service { described, file: named.clone() });
++            }
++        }
+         Ok(())
+     }
+ }
 diff --git a/crates/skyward-programs/src/secure.rs b/crates/skyward-programs/src/secure.rs
-index 91f5d01..dcc5e14 100644
+index 7c2b8e6..dcc5e14 100644
 --- a/crates/skyward-programs/src/secure.rs
 +++ b/crates/skyward-programs/src/secure.rs
 @@ -65,9 +65,10 @@ const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" }
@@ -14,3 +59,41 @@ index 91f5d01..dcc5e14 100644
      ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
  ];
  
+@@ -79,6 +80,10 @@ const LISTENERS: &str = "qseecomd";
+ const LISTENERS_READY: &str = "vendor.sys.listeners.registered";
+ const OPENERS: [&str; 2] = ["ssgtzd", "hlosminkdaemon"];
+ 
++/// MediaTek's trusted execution environment supplicant, which some phones
++/// (e.g. rodin) use instead of Qualcomm's listeners/openers.
++const TEE_SUPPLICANT: &str = "tee-supplicant";
++
+ /// The directory for hardware services of the older kind, by the name init
+ /// knows it under, and the property it sets once it takes calls.
+ const HARDWARE_DIRECTORY: &str = "hwservicemanager";
+@@ -95,6 +100,7 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
+ const VENDOR_LIBRARIES: [&str; 3] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
+ const ODM_LIBRARIES: [&str; 4] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
+ const SYSTEM_LIBRARIES: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
++const SKYWARD_LIBRARIES: [&str; 4] = ["/skyward/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
+ 
+ /// The installed system's folders, where a program on the vendor or the
+ /// odm partition finds the few libraries it asks for that none of its own
+@@ -113,6 +119,7 @@ pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
+     let (own, shared): (&[&str], &[&str]) = match path.split('/').nth(1) {
+         Some("vendor") => (&VENDOR_LIBRARIES, &SHARED_LIBRARIES),
+         Some("odm") => (&ODM_LIBRARIES, &SHARED_LIBRARIES),
++        Some("skyward") => (&SKYWARD_LIBRARIES, &SHARED_LIBRARIES),
+         _ => (&SYSTEM_LIBRARIES, &[]),
+     };
+     let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
+@@ -179,6 +186,10 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
+         }
+     }
+ 
++    if let Some(tee) = named(phone, TEE_SUPPLICANT)? {
++        start(&mut out, started(phone, tee, Ready::Nothing, Vec::new()));
++    }
++
+     ensure!(described(phone, Kind::Aidl, KEYS).is_some(), "the phone describes no {KEYS}");
+     let keys = behind(phone, "the key service", KEYS, |file| file.contains("keymint") && !file.contains("strongbox"))?;
+     let with_keys = |d: &Described| d.instance == INSTANCE && KEY_PACKAGES.contains(&d.package.as_str());
