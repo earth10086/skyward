@@ -1,5 +1,5 @@
 diff --git a/crates/skyward/src/ui.rs b/crates/skyward/src/ui.rs
-index 06374c8..c9b0bdf 100644
+index 06374c8..85426e3 100644
 --- a/crates/skyward/src/ui.rs
 +++ b/crates/skyward/src/ui.rs
 @@ -93,17 +93,22 @@ struct Backlight {
@@ -30,3 +30,20 @@ index 06374c8..c9b0bdf 100644
          let read = |name: &str| -> Result<u32> {
              fs::read_to_string(dir.join(name))
                  .with_context(|| format!("read {}/{name}", dir.display()))?
+@@ -150,7 +155,15 @@ const NORMAL_MAX: [(&str, &str); 3] = [
+ /// display driver booted with gives that maximum in the device tree.
+ fn normal_max(max: u32) -> Result<u32> {
+     let param = "/sys/module/msm_drm/parameters/dsi_display0";
+-    let boot = fs::read_to_string(param).with_context(|| format!("read {param}"))?;
++    let boot = match fs::read_to_string(param) {
++        Ok(b) => b,
++        Err(e) => {
++            // Non-Qualcomm panels (e.g. MediaTek rodin) do not expose this
++            // parameter; the whole reported range is the normal maximum.
++            eprintln!("normal_max: cannot read {param}: {e}; using {max}");
++            return Ok(max);
++        }
++    };
+     // The panel's node, then its configuration after a colon, as in
+     // "qcom,mdss_dsi_m1_42_02_0a_dsc_cmd:"; the driver takes no name
+     // without the colon either.
