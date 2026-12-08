@@ -341,6 +341,22 @@ def main():
     entries = parse_cpio(recovery_cpio)
 
     def replace_or_add(name: str, mode: int, data: bytes):
+        # Ensure every parent directory exists as an explicit directory entry.
+        # The stock vendor_boot ramdisk already has entries for system/,
+        # system/bin/, etc., but Skyward adds files under new directories
+        # (skyward/, skyward/touch/, ...).  Some initramfs unpackers skip
+        # files whose parent directory is not declared in the cpio.
+        parent = Path(name).parent.as_posix()
+        while parent and parent != ".":
+            found = False
+            for e in entries:
+                if e.name == parent:
+                    found = True
+                    break
+            if not found:
+                entries.insert(-1, CpioEntry(parent, 0o40755, 0, b""))
+            parent = Path(parent).parent.as_posix() if parent else ""
+
         for e in entries:
             if e.name == name:
                 e.mode = mode
