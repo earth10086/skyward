@@ -19,7 +19,10 @@ SYSTEM_INIT=""
 OUT=""
 CONFIG="${REPO_ROOT}/devices/rodin.toml"
 OVERLAY="${REPO_ROOT}/devices/rodin/overlay"
-FONT="${REPO_ROOT}/resources/fonts/MiSansVF.ttf"
+# Use the rodin-specific subset of MiSansVF to keep the vendor_boot image
+# within the 64 MB partition.  The full variable font is ~20 MB; the subset
+# covers the characters used by Skyward's UI locales and is ~750 KB.
+FONT="${REPO_ROOT}/devices/rodin/MiSansVF-subset.ttf"
 MONO="${REPO_ROOT}/resources/fonts/KirkMono-Regular.ttf"
 MONO_LICENSE="${REPO_ROOT}/resources/fonts/KirkMono-OFL.txt"
 
