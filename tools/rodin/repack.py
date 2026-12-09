@@ -301,17 +301,21 @@ def apply_overlay(entries: list[CpioEntry], overlay_dir: Path, executable_prefix
 
 
 def replace_or_add_in(entries: list[CpioEntry], name: str, mode: int, data: bytes):
-    """Ensure parent dirs exist and replace or add a file in a cpio entry list."""
+    """Ensure parent dirs exist and replace or add a file in a cpio entry list.
+
+    Parent directories are collected leaf-to-root and then inserted root-first,
+    so the cpio order has a directory before its children.  Some initramfs
+    parsers drop entries whose parent directory has not been declared yet.
+    """
+    parents = []
     parent = Path(name).parent.as_posix()
     while parent and parent != ".":
-        found = False
-        for e in entries:
-            if e.name == parent:
-                found = True
-                break
-        if not found:
-            entries.insert(-1, CpioEntry(parent, 0o40755, 0, b""))
+        found = any(e.name == parent for e in entries)
+        if not found and parent not in parents:
+            parents.append(parent)
         parent = Path(parent).parent.as_posix() if parent else ""
+    for parent in reversed(parents):
+        entries.insert(-1, CpioEntry(parent, 0o40755, 0, b""))
 
     for e in entries:
         if e.name == name:

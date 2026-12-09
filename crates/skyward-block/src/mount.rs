@@ -364,6 +364,8 @@ mod sys {
     struct Parked {
         /// Original mount point and where it waits.
         moved: Vec<(PathBuf, PathBuf)>,
+        /// File bind mounts unmounted instead of moved, with their source root.
+        unbound: Vec<(PathBuf, PathBuf)>,
         /// Shared mounts made private for the moves.
         privatized: Vec<PathBuf>,
     }
@@ -390,10 +392,17 @@ mod sys {
             }
         }
         for (i, m) in top.iter().enumerate() {
-            let at = Path::new(PARK).join(i.to_string());
-            fs::create_dir_all(&at).with_context(|| format!("create {}", at.display()))?;
-            move_mount(&m.mount_point, &at)?;
-            parked.moved.push((m.mount_point.clone(), at));
+            if m.mount_point.is_dir() {
+                let at = Path::new(PARK).join(i.to_string());
+                fs::create_dir_all(&at).with_context(|| format!("create {}", at.display()))?;
+                move_mount(&m.mount_point, &at)?;
+                parked.moved.push((m.mount_point.clone(), at));
+            } else {
+                // File bind mounts cannot be moved to a directory; unmount
+                // them and remember their source so unpark can bind them back.
+                umount(&m.mount_point)?;
+                parked.unbound.push((PathBuf::from(&m.root), m.mount_point.clone()));
+            }
         }
         Ok(parked)
     }
@@ -405,6 +414,9 @@ mod sys {
         }
         if !parked.moved.is_empty() {
             fs::remove_dir(PARK).with_context(|| format!("remove {PARK}"))?;
+        }
+        for (src, dst) in &parked.unbound {
+            bind(src, dst)?;
         }
         for p in &parked.privatized {
             remount(p, libc::MS_SHARED, "shared")?;
