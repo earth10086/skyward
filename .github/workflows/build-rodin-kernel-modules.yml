@@ -209,7 +209,9 @@ jobs:
           make -C "$KERNEL" ARCH=arm64 LLVM=1 \
             M="$DEVICE_MODULES_PATH/drivers/tee/mitee" \
             CONFIG_MITEE_SUPPORT=m \
+            CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
             KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
+            ccflags-y="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
             -j"$JOBS" modules
           cp -v "$DEVICE_MODULES_PATH/drivers/tee/mitee/mitee.ko" /tmp/built-modules/
 

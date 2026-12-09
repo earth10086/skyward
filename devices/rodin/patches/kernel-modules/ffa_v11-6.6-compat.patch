@@ -90,7 +90,7 @@ index 3ba6319..a2b137d 100644
  static struct mitee_dynamic_mem_queue memory_queue;
  
 diff --git a/drivers/tee/mitee/ffa_abi.c b/drivers/tee/mitee/ffa_abi.c
-index 66c8e28..97a76ee 100644
+index 66c8e28..beb3dc8 100644
 --- a/drivers/tee/mitee/ffa_abi.c
 +++ b/drivers/tee/mitee/ffa_abi.c
 @@ -6,7 +6,6 @@
@@ -101,6 +101,24 @@ index 66c8e28..97a76ee 100644
  #include <linux/errno.h>
  #include <linux/io.h>
  #include <linux/module.h>
+@@ -1325,7 +1324,7 @@ static struct ffa_driver mitee_ffa_driver = {
+ 
+ int mitee_ffa_register(void)
+ {
+-	if (IS_REACHABLE(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT))
++	if (IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT))
+ 		return ffa_register(&mitee_ffa_driver);
+ 	else
+ 		return -EOPNOTSUPP;
+@@ -1333,7 +1332,7 @@ int mitee_ffa_register(void)
+ 
+ void mitee_ffa_unregister(void)
+ {
+-	if (IS_REACHABLE(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT))
++	if (IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT))
+ 		ffa_unregister(&mitee_ffa_driver);
+ }
+ 
 @@ -1369,5 +1368,5 @@ static void __exit mitee_core_exit(void)
  }
  
@@ -123,6 +141,19 @@ index 89650a1..2d72526 100644
  #define OPTEE_SHM_NUM_PRIV_PAGES CONFIG_OPTEE_SHM_NUM_PRIV_PAGES
  #define THREAD_RPC_MAX_NUM_PARAMS (4)
  #define DEBUG_CALL (0)
+diff --git a/drivers/tee/mitee/rpc.c b/drivers/tee/mitee/rpc.c
+index 8229325..804e0fb 100644
+--- a/drivers/tee/mitee/rpc.c
++++ b/drivers/tee/mitee/rpc.c
+@@ -69,7 +69,7 @@ static void handle_rpc_func_cmd_get_time(struct optee_msg_arg *arg)
+ 	arg->ret = TEEC_ERROR_BAD_PARAMETERS;
+ }
+ 
+-#if IS_REACHABLE(CONFIG_I2C)
++#if IS_ENABLED(CONFIG_I2C)
+ static void handle_rpc_func_cmd_i2c_transfer(struct tee_context *ctx,
+ 					     struct optee_msg_arg *arg)
+ {
 diff --git a/drivers/tee/mitee/smc_abi.c b/drivers/tee/mitee/smc_abi.c
 index 1724c40..5b43fad 100644
 --- a/drivers/tee/mitee/smc_abi.c
