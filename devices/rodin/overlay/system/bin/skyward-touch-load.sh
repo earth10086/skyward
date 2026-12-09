@@ -14,7 +14,16 @@ load_module() {
         return 0
     fi
     echo "loading $name"
-    timeout 5 insmod "$module" || echo "failed to load $name" >&2
+    # Try a normal load first; on newer kernels the 6.6.118 touch modules have a
+    # different vermagic, so fall back to force load (mirrors the stock system).
+    if timeout 5 insmod "$module" 2>/tmp/insmod-"$name".log; then
+        echo "$name loaded"
+    elif timeout 5 insmod -f "$module" 2>/tmp/insmod-"$name".log; then
+        echo "$name force-loaded"
+    else
+        echo "failed to load $name" >&2
+        cat /tmp/insmod-"$name".log >&2 || true
+    fi
 }
 
 # Load the common touch controller stack. Redmi Turbo 4 ships both Goodix and

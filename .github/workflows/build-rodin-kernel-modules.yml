@@ -45,6 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
+      - name: Check out Skyward repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - name: Resolve kernel commit
         id: kernel
         run: |
@@ -216,12 +221,6 @@ jobs:
             [ -f "$ko" ] || continue
             strings "$ko" | grep '^vermagic=' || true
           done
-
-      - name: Check out Skyward repo
-        if: inputs.commit-results
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Place modules into platform-modules folder
         if: inputs.commit-results

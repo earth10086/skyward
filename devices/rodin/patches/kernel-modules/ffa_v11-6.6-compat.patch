@@ -1,34 +1,71 @@
-From: skyward-rodin-automation
-Subject: [PATCH] ffa_v11: adapt to 6.6 kernel API for recovery module build
-
-The vendor ffa_v11 source targets a newer kernel that has:
-  - const struct device_driver * in bus_type.match
-  - <linux/vseq.h> and vseq_subsys_initcall()
-
-For 6.6.163/6.6.164 recovery module builds we need to:
-  - drop the const qualifier to match the 6.6 bus_type.match signature
-  - replace vseq_subsys_initcall with module_init (we build as a module)
-
+diff --git a/drivers/misc/mediatek/trusted_mem/Makefile b/drivers/misc/mediatek/trusted_mem/Makefile
+index a111b12..f479ef8 100644
+--- a/drivers/misc/mediatek/trusted_mem/Makefile
++++ b/drivers/misc/mediatek/trusted_mem/Makefile
+@@ -12,6 +12,10 @@ include $(DEVICE_MODULES_PATH)/drivers/misc/mediatek/trusted_mem/Makefile.config
+ 
+ # Force strictly compiler check
+ ccflags-y += -Werror
++# rodin: when built as an external module on 6.6, make sure the vendor headers
++# see the MODULE variant of the FFA transport config.
++ccflags-$(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT) += -DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1
++
+ 
+ #==========================================================================
+ # Trusted Memory Subsystem Driver
+diff --git a/drivers/misc/mediatek/trusted_mem/ffa_v11/arm_ffa.h b/drivers/misc/mediatek/trusted_mem/ffa_v11/arm_ffa.h
+index b195439..38fdce5 100644
+--- a/drivers/misc/mediatek/trusted_mem/ffa_v11/arm_ffa.h
++++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/arm_ffa.h
+@@ -160,7 +160,7 @@ static inline void *ffa_dev_get_drvdata(struct ffa_device *fdev)
+ 	return dev_get_drvdata(&fdev->dev);
+ }
+ 
+-#if IS_REACHABLE(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT)
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT)
+ struct ffa_device *ffa_device_register(const uuid_t *uuid, int vm_id,
+ 				       const struct ffa_ops *ops);
+ void ffa_device_unregister(struct ffa_device *ffa_dev);
+diff --git a/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c b/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c
+index 9b42749..2dc092a 100644
 --- a/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c
 +++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c
 @@ -19,7 +19,7 @@
  static DEFINE_IDA(ffa_bus_id);
  
  static int ffa_device_match(struct device *dev,
--		     const struct device_driver *drv)
-+		     struct device_driver *drv)
+-			     const struct device_driver *drv)
++			     struct device_driver *drv)
  {
  	const struct ffa_device_id *id_table;
  	struct ffa_device *ffa_dev;
+diff --git a/drivers/misc/mediatek/trusted_mem/ffa_v11/common.h b/drivers/misc/mediatek/trusted_mem/ffa_v11/common.h
+index ac2aca7..c34e9b5 100644
+--- a/drivers/misc/mediatek/trusted_mem/ffa_v11/common.h
++++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/common.h
+@@ -21,7 +21,7 @@ bool ffa_device_is_valid(struct ffa_device *ffa_dev);
+ void ffa_device_match_uuid(struct ffa_device *ffa_dev, const uuid_t *uuid);
+ void ffa_rescan_partitions(struct ffa_driver *driver);
+ 
+-#if IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT)
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT) || defined(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE)
+ int __init ffa_transport_init(ffa_fn **invoke_ffa_fn);
+ #else
+ static inline int __init ffa_transport_init(ffa_fn **invoke_ffa_fn)
+diff --git a/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c b/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c
+index f88e123..c5522f4 100644
 --- a/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c
 +++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c
 @@ -24,7 +24,6 @@
+ #define pr_fmt(fmt) DRIVER_NAME ": " fmt
+ 
  #include <linux/acpi.h>
 -#include <linux/vseq.h>
  #include <linux/bitfield.h>
  #include <linux/cpuhotplug.h>
  #include <linux/device.h>
-@@ -1636,5 +1635,5 @@
+@@ -1636,7 +1635,7 @@ static int __init ffa_init(void)
+ 	/* ignore all error */
  	return 0;
  }
 -vseq_subsys_initcall(ffa_init);
@@ -36,3 +73,43 @@ For 6.6.163/6.6.164 recovery module builds we need to:
  
  static void __exit ffa_exit(void)
  {
+diff --git a/drivers/tee/mitee/ffa_abi.c b/drivers/tee/mitee/ffa_abi.c
+index 66c8e28..97a76ee 100644
+--- a/drivers/tee/mitee/ffa_abi.c
++++ b/drivers/tee/mitee/ffa_abi.c
+@@ -6,7 +6,6 @@
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
+ #include "ffa_v11/arm_ffa.h"
+-#include <linux/vseq.h>
+ #include <linux/errno.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
+@@ -1369,5 +1368,5 @@ static void __exit mitee_core_exit(void)
+ }
+ 
+ /* rodin: 6.6 该单元为 vendorboot .ko（实测装载 seq=123），按原厂装载序重放 */
+-vseq_module_init(mitee_core_init);
++module_init(mitee_core_init);
+ module_exit(mitee_core_exit);
+diff --git a/drivers/tee/teeperf/main.c b/drivers/tee/teeperf/main.c
+index 9c061a1..e5dfd1e 100644
+--- a/drivers/tee/teeperf/main.c
++++ b/drivers/tee/teeperf/main.c
+@@ -4,7 +4,6 @@
+  */
+ 
+ #include <linux/cdev.h>
+-#include <linux/vseq.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -149,7 +148,7 @@ static void __exit teeperf_exit(void)
+ 	platform_driver_unregister(&teeperf_plat_driver);
+ }
+ 
+-vseq_module_init(teeperf_init);
++module_init(teeperf_init);
+ module_exit(teeperf_exit);
+ 
+ MODULE_AUTHOR("Jackson Chang <jackson-kt.chang@mediatek.com>");
