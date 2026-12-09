@@ -38,7 +38,7 @@ Options:
   --binary PATH        Prebuilt skyward aarch64 binary
   --system-init PATH   Prebuilt skyward-system-init aarch64 binary
   --kernel-flavor FLAVOR  Kernel variant to bundle modules for:
-                          official (default), 6.6.164
+                          official (default), 6.6.164, hyperos4
   --config PATH        Path to devices/rodin.toml (default: $CONFIG)
   --overlay PATH       Path to recovery ramdisk overlay directory (default: $OVERLAY)
   --platform-modules-dir PATH  Directory containing per-flavor platform module folders
@@ -88,9 +88,12 @@ case "$KERNEL_FLAVOR" in
     6.6.164)
         PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-403Forbidden-g52adee3dc567"
         ;;
+    hyperos4)
+        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/hyperos4"
+        ;;
     *)
         echo "Error: unknown kernel flavor: $KERNEL_FLAVOR" >&2
-        echo "Supported: official, 6.6.164" >&2
+        echo "Supported: official, 6.6.164, hyperos4" >&2
         exit 1
         ;;
 esac
