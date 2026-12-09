@@ -4,6 +4,16 @@
 # different vermagic, so force-load is used as a fallback.
 set -e
 
+# Only do this on third-party 6.6.164 kernels.  On the stock HyperOS4 kernel
+# the recovery's own modules.load.recovery already loads every needed module;
+# pre-loading TEE modules here can make modprobe/insmod abort the rest of the
+# module list and break display/touch.
+kr=$(uname -r)
+case "$kr" in
+    *6.6.164*) ;;
+    *) echo "skyward-tee-load: kernel $kr, nothing to do"; exit 0 ;;
+esac
+
 load_module() {
     module="$1"
     name="${module%.ko}"
