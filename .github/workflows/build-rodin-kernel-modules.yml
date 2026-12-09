@@ -59,10 +59,11 @@ jobs:
               echo "commit=28713455fa9d5890b02f511526e8aa52044e1d32" >> "$GITHUB_OUTPUT"
               ;;
             6.6.164)
-              # 使用 403Forbidden 主分支最新源码，不再固定到某个 tag/commit。
+              # 固定到与你提供的 AnyKernel3 zip 一致的 403Forbidden 6.6.164 标签，
+              # 避免模块 vermagic 和你手机上实际运行的内核不匹配。
               echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
-              echo "ref=bsp-rodin-v-oss-bp" >> "$GITHUB_OUTPUT"
-              echo "commit=" >> "$GITHUB_OUTPUT"
+              echo "ref=v6.6.164-403Forbidden-g52adee3dc567-20261208-0650" >> "$GITHUB_OUTPUT"
+              echo "commit=52adee3dc56762ccc8159b0bc89b96e985dedad5" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Unknown flavor: ${{ inputs.kernel-flavor }}" >&2
