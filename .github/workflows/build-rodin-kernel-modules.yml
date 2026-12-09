@@ -1,18 +1,11 @@
 name: Build rodin kernel modules
 
 # Build the closed-source vendor TEE modules (mitee, teeperf, ffa_v11) for the
-# rodin third-party 6.6.164 kernel and commit them to
+# latest omajili-manbu 6.6.164 kernel release and commit them to
 # devices/rodin/platform-modules/ so the main Skyward build can bundle them.
 on:
   workflow_dispatch:
     inputs:
-      kernel-flavor:
-        description: "Kernel flavor to build modules for"
-        required: true
-        default: "6.6.164"
-        type: choice
-        options:
-          - "6.6.164"
       commit-results:
         description: "Commit resulting .ko files to the repo"
         required: true
@@ -28,234 +21,17 @@ permissions:
   contents: write
   actions: write
 
-env:
-  DEVICE_MODULES_REPO: omajili-manbu/MTK_kernel_device_modules
-  DEVICE_MODULES_BRANCH: bsp-rodin-v-oss
-  CLANG_VER: clang-r596125
-  CLANG_BRANCH: mirror-goog-main-llvm-toolchain-source
-
 jobs:
   build-modules:
     name: Build modules for 6.6.164
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - name: Check out Skyward repo
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
-      - name: Resolve latest kernel release
-        id: kernel
-        run: |
-          set -euo pipefail
-          REPO="omajili-manbu/Xiaomi_Rodin_Kernel_Enhance"
-          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
-          RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")
-          TAG=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
-          COMMIT=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('target_commitish',''))")
-          echo "ref=$TAG" >> "$GITHUB_OUTPUT"
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "Latest kernel release: $TAG (target=$COMMIT)"
-
-      - name: Free disk space
-        run: |
-          set -euo pipefail
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost || true
-          df -h /
-
-      - name: Install build dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            flex bison bc libelf-dev libssl-dev dwarves lz4 zip unzip \
-            git-lfs
-
-      - name: Cache clang toolchain tarball
-        id: clang-cache
-        uses: actions/cache@v4
+      - uses: ./.github/actions/build-rodin-modules
         with:
-          path: ${{ runner.temp }}/clang-r596125.tar.gz
-          key: clang-r596125-${{ env.CLANG_BRANCH }}-${{ env.CLANG_VER }}
-
-      - name: Download clang-r596125
-        run: |
-          set -euo pipefail
-          CLANG_DIR="$RUNNER_TEMP/clang"
-          CLANG_TGZ="$RUNNER_TEMP/clang-r596125.tar.gz"
-          mkdir -p "$CLANG_DIR"
-
-          if [ -s "$CLANG_TGZ" ]; then
-            echo "clang tarball restored from cache: $CLANG_TGZ"
-          else
-            echo "downloading clang tarball..."
-            URLS=(
-              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${CLANG_BRANCH}/${CLANG_VER}.tar.gz"
-              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/8b6826407e25a197d7cf7ceacab0bf67c11173de/${CLANG_VER}.tar.gz"
-            )
-            ok=""
-            for url in "${URLS[@]}"; do
-              echo "trying $url"
-              if curl -fL --retry 3 --connect-timeout 30 --max-time 1800 "$url" -o "$CLANG_TGZ"; then
-                ok=yes
-                break
-              fi
-              echo "::warning::download failed: $url"
-            done
-            if [ -z "$ok" ]; then
-              echo "::error::failed to download clang tarball"
-              exit 1
-            fi
-          fi
-
-          echo "extracting clang..."
-          rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
-          tar -xzf "$CLANG_TGZ" -C "$CLANG_DIR"
-          if [ -x "$CLANG_DIR/$CLANG_VER/bin/clang" ]; then
-            mv "$CLANG_DIR/$CLANG_VER"/* "$CLANG_DIR"/ || true
-          fi
-          test -x "$CLANG_DIR/bin/clang" || { echo "::error::clang binary not found"; ls -la "$CLANG_DIR"; exit 1; }
-          echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
-          "$CLANG_DIR/bin/clang" --version
-
-      - name: Check out kernel source
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/kernel
-          git clone --depth=1 -b "${{ steps.kernel.outputs.ref }}" \
-            "https://github.com/${{ steps.kernel.outputs.repo }}.git" /tmp/kernel
-          cd /tmp/kernel
-          expected="${{ steps.kernel.outputs.commit }}"
-          if [ -n "$expected" ]; then
-            actual=$(git rev-parse HEAD)
-            if [ "$actual" != "$expected" ]; then
-              echo "::error::ref resolved to $actual, expected $expected"
-              exit 1
-            fi
-          fi
-
-      - name: Prepare kernel build (Image + Module.symvers only)
-        working-directory: /tmp/kernel
-        env:
-          KBUILD_BUILD_USER: "omajili-manbu"
-          KBUILD_BUILD_HOST: "github"
-        run: |
-          set -euo pipefail
-          make ARCH=arm64 LLVM=1 gki_defconfig
-          make ARCH=arm64 LLVM=1 olddefconfig
-          JOBS="$(nproc)"
-          echo "preparing kernel build with ${JOBS} jobs"
-          # We only need the kernel image and Module.symvers to build external
-          # vendor modules; compiling every in-tree module is unnecessary.
-          make ARCH=arm64 LLVM=1 -j"$JOBS" Image modules_prepare
-          echo "KERNEL_RELEASE=$(cat include/config/kernel.release)" >> "$GITHUB_ENV"
-          # Image build only creates vmlinux.symvers; external module builds expect
-          # a top-level Module.symvers file to resolve in-kernel exported symbols.
-          if [ ! -f Module.symvers ] && [ -f vmlinux.symvers ]; then
-            cp -v vmlinux.symvers Module.symvers
-          fi
-          ls -la arch/arm64/boot/Image Module.symvers
-
-      - name: Check out vendor module source
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/mtk_devmod
-          git clone --depth=1 -b "${DEVICE_MODULES_BRANCH}" \
-            "https://github.com/${DEVICE_MODULES_REPO}.git" /tmp/mtk_devmod
-
-      - name: Apply 6.6 compatibility patches
-        run: |
-          set -euo pipefail
-          # The bsp-rodin-v-oss branch targets a newer kernel (6.18+) with
-          # vseq_subsys_initcall and const device_driver in bus_type.match.
-          # These patches adapt it for the 6.6.164 kernel used here.
-          patch -d /tmp/mtk_devmod -p1 \
-            -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/ffa_v11-6.6-compat.patch"
-
-      - name: Build vendor TEE modules
-        id: build_modules
-        run: |
-          set -euo pipefail
-          # The vendor module tree expects DEVICE_MODULES_PATH to point at its
-          # own root.  We build the three TEE modules as external modules against
-          # the freshly built kernel.
-          export DEVICE_MODULES_PATH=/tmp/mtk_devmod
-          KERNEL=/tmp/kernel
-          JOBS="$(nproc)"
-
-          mkdir -p /tmp/built-modules
-
-          # ffa_v11 is part of the trusted_mem Makefile, not a standalone dir.
-          echo "=== building ffa_v11 ==="
-          make -C "$KERNEL" ARCH=arm64 LLVM=1 \
-            M="$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem" \
-            CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
-            CONFIG_DEVICE_MODULES_TMEM_FFA=n \
-            CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM=n \
-            -j"$JOBS" modules
-          cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/ffa_v11.ko" /tmp/built-modules/
-          cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \
-            /tmp/built-modules/Module.symvers.ffa_v11
-
-          echo "=== building teeperf ==="
-          make -C "$KERNEL" ARCH=arm64 LLVM=1 \
-            M="$DEVICE_MODULES_PATH/drivers/tee/teeperf" \
-            CONFIG_TEE_PERF_SUPPORT=m \
-            -j"$JOBS" modules
-          cp -v "$DEVICE_MODULES_PATH/drivers/tee/teeperf/teeperf.ko" /tmp/built-modules/
-
-          echo "=== building mitee ==="
-          make -C "$KERNEL" ARCH=arm64 LLVM=1 \
-            M="$DEVICE_MODULES_PATH/drivers/tee/mitee" \
-            CONFIG_MITEE_SUPPORT=m \
-            KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
-            EXTRA_CFLAGS="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
-            -j"$JOBS" modules
-          cp -v "$DEVICE_MODULES_PATH/drivers/tee/mitee/mitee.ko" /tmp/built-modules/
-
-          echo "Built modules:"
-          ls -la /tmp/built-modules/*.ko
-
-          echo "vermagic of built modules:"
-          for ko in /tmp/built-modules/*.ko; do
-            [ -f "$ko" ] || continue
-            strings "$ko" | grep '^vermagic=' || true
-          done
-
-      - name: Place modules into platform-modules folder
-        run: |
-          set -euo pipefail
-          DEST="devices/rodin/platform-modules/6.6.164-latest/lib/modules"
-          mkdir -p "$DEST"
-          cp -v /tmp/built-modules/*.ko "$DEST/"
-          ls -la "$DEST"
-
-      - name: Upload module artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: rodin-kernel-modules-6.6.164
-          path: devices/rodin/platform-modules/6.6.164-latest/lib/modules/*.ko
-          if-no-files-found: error
-
-      - name: Commit and push modules
-        if: inputs.commit-results
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A devices/rodin/platform-modules
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "rodin: update 6.6.164 kernel TEE modules (${KERNEL_RELEASE})"
-            git push origin main
-          fi
-
-      - name: Trigger Skyward build
-        if: inputs.commit-results && inputs.trigger-skyward-build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh workflow run build.yml -R "${{ github.repository }}"
+          commit-results: ${{ inputs.commit-results }}
+          trigger-skyward-build: ${{ inputs.trigger-skyward-build }}

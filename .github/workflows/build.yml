@@ -65,7 +65,8 @@ jobs:
             tools/rodin \
             crates/skyward-config/src/lib.rs \
             .github/workflows/build.yml \
-            .github/workflows/build-rodin-kernel-modules.yml
+            .github/workflows/build-rodin-kernel-modules.yml \
+            .github/actions/build-rodin-modules
           # Mirror upstream into the working tree, excluding the local .git.
           rsync -a --delete --exclude='.git' /tmp/upstream-skyward/ ./
           # Restore rodin adaptations.
@@ -126,6 +127,13 @@ jobs:
 
       - name: Build the packer
         run: cargo build --locked --release -p skyward-pack
+
+      - name: Build 6.6.164 TEE modules
+        if: matrix.kernel-flavor == '6.6.164'
+        uses: ./.github/actions/build-rodin-modules
+        with:
+          commit-results: false
+          trigger-skyward-build: false
 
       - name: Gather them
         run: |
@@ -193,5 +201,5 @@ jobs:
             --title "Rodin build $ts" \
             --generate-notes \
             --prerelease \
-            out/*.zip \
+            out/skyward-*.zip \
             out/SHA256SUMS
