@@ -64,7 +64,8 @@ jobs:
             devices/rodin \
             tools/rodin \
             crates/skyward-config/src/lib.rs \
-            .github/workflows/build.yml
+            .github/workflows/build.yml \
+            .github/workflows/build-rodin-kernel-modules.yml
           # Mirror upstream into the working tree, excluding the local .git.
           rsync -a --delete --exclude='.git' /tmp/upstream-skyward/ ./
           # Restore rodin adaptations.
