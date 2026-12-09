@@ -1,9 +1,10 @@
 name: Build rodin 6.6.164 kernel modules
 
 description: >-
-  Build the closed-source vendor TEE modules (mitee, teeperf, ffa_v11) for the
-  latest omajili-manbu 6.6.164 kernel release.  The modules are placed in the
-  platform-modules folder used by build-rodin.sh.
+  Build the full vendor device module set for the latest omajili-manbu 6.6.164
+  kernel release.  The resulting .ko files replace the stock HyperOS4 platform
+  ramdisk modules in build-rodin.sh so that recovery can bring up display,
+  touch, UFS, TEE, etc. on the newer kernel.
 
 inputs:
   commit-results:
@@ -149,7 +150,7 @@ runs:
         patch -d /tmp/mtk_devmod -p1 \
           -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/ffa_v11-6.6-compat.patch"
 
-    - name: Build vendor TEE modules
+    - name: Build all vendor modules for rodin
       id: build_modules
       shell: bash
       run: |
@@ -160,7 +161,9 @@ runs:
 
         mkdir -p /tmp/built-modules
 
-        echo "=== building ffa_v11 ==="
+        # mitee depends on symbols exported by ffa_v11, so bootstrap ffa_v11
+        # first and make its symbol table available to the rest of the tree.
+        echo "=== bootstrapping ffa_v11 symbols ==="
         make -C "$KERNEL" ARCH=arm64 LLVM=1 \
           M="$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem" \
           CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
@@ -171,29 +174,32 @@ runs:
         cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \
           /tmp/built-modules/Module.symvers.ffa_v11
 
-        echo "=== building teeperf ==="
+        echo "=== building full MTK device module tree ==="
         make -C "$KERNEL" ARCH=arm64 LLVM=1 \
-          M="$DEVICE_MODULES_PATH/drivers/tee/teeperf" \
-          CONFIG_TEE_PERF_SUPPORT=m \
-          -j"$JOBS" modules
-        cp -v "$DEVICE_MODULES_PATH/drivers/tee/teeperf/teeperf.ko" /tmp/built-modules/
-
-        echo "=== building mitee ==="
-        make -C "$KERNEL" ARCH=arm64 LLVM=1 \
-          M="$DEVICE_MODULES_PATH/drivers/tee/mitee" \
-          CONFIG_MITEE_SUPPORT=m \
+          M="$DEVICE_MODULES_PATH" \
           KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
-          EXTRA_CFLAGS="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
           -j"$JOBS" modules
-        cp -v "$DEVICE_MODULES_PATH/drivers/tee/mitee/mitee.ko" /tmp/built-modules/
 
-        echo "Built modules:"
+        echo "=== collecting built modules ==="
+        declare -A seen
+        while IFS= read -r -d '' ko; do
+          name=$(basename "$ko")
+          if [ -n "${seen[$name]:-}" ]; then
+            echo "::warning::duplicate module name, keeping first: $name"
+            continue
+          fi
+          seen[$name]=1
+          cp -v "$ko" "/tmp/built-modules/$name"
+        done < <(find "$DEVICE_MODULES_PATH" -type f -name '*.ko' -print0)
+
+        echo "Built modules: $(ls -1 /tmp/built-modules/*.ko | wc -l)"
         ls -la /tmp/built-modules/*.ko
 
-        echo "vermagic of built modules:"
+        echo "vermagic of sample modules:"
         for ko in /tmp/built-modules/*.ko; do
           [ -f "$ko" ] || continue
-          strings "$ko" | grep '^vermagic=' || true
+          strings "$ko" | grep '^vermagic=' | head -1 || true
+          break
         done
 
     - name: Place modules into platform-modules folder
@@ -223,7 +229,7 @@ runs:
         if git diff --cached --quiet; then
           echo "No changes to commit."
         else
-          git commit -m "rodin: update 6.6.164 kernel TEE modules (${KERNEL_RELEASE})"
+          git commit -m "rodin: update 6.6.164 kernel modules (${KERNEL_RELEASE})"
           git push origin main
         fi
 

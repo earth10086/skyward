@@ -107,7 +107,7 @@ fi
 if [ "$KERNEL_FLAVOR" != "official" ]; then
     if ! find "$PLATFORM_OVERLAY" -type f -name "*.ko" | grep -q .; then
         echo "Error: no .ko modules found in $PLATFORM_OVERLAY" >&2
-        echo "Please add the matching mitee.ko, teeperf.ko, and ffa_v11.ko for $KERNEL_FLAVOR." >&2
+        echo "Please add the matching kernel modules for $KERNEL_FLAVOR." >&2
         exit 1
     fi
 fi

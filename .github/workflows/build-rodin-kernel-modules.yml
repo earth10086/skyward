@@ -1,8 +1,8 @@
 name: Build rodin kernel modules
 
-# Build the closed-source vendor TEE modules (mitee, teeperf, ffa_v11) for the
-# latest omajili-manbu 6.6.164 kernel release and commit them to
-# devices/rodin/platform-modules/ so the main Skyward build can bundle them.
+# Build the full vendor device module set for the latest omajili-manbu 6.6.164
+# kernel release and commit them to devices/rodin/platform-modules/ so the main
+# Skyward build can replace the stock HyperOS4 platform ramdisk modules.
 on:
   workflow_dispatch:
     inputs:
