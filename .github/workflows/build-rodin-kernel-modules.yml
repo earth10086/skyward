@@ -143,13 +143,6 @@ jobs:
         run: |
           set -euo pipefail
           make ARCH=arm64 LLVM=1 gki_defconfig
-          # The GKI defconfig in this tree does not enable the TEE subsystem, but
-          # mitee.ko needs the kernel's tee_drv.h and exported TEE symbols. Force
-          # the TEE/OP-TEE configs on so modules_prepare installs the headers and
-          # the resulting Module.symvers contains tee_device_register etc.
-          ./scripts/config --enable CONFIG_TEE
-          ./scripts/config --disable CONFIG_OPTEE
-          ./scripts/config --disable CONFIG_ARM_FFA_TRANSPORT
           make ARCH=arm64 LLVM=1 olddefconfig
           JOBS="$(nproc)"
           echo "preparing kernel build with ${JOBS} jobs"
@@ -200,7 +193,6 @@ jobs:
             CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
             CONFIG_DEVICE_MODULES_TMEM_FFA=n \
             CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM=n \
-            ccflags-y="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
             -j"$JOBS" modules
           cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/ffa_v11.ko" /tmp/built-modules/
           cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \
@@ -218,7 +210,7 @@ jobs:
             M="$DEVICE_MODULES_PATH/drivers/tee/mitee" \
             CONFIG_MITEE_SUPPORT=m \
             KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
-            ccflags-y="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
+            EXTRA_CFLAGS="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
             -j"$JOBS" modules
           cp -v "$DEVICE_MODULES_PATH/drivers/tee/mitee/mitee.ko" /tmp/built-modules/
 

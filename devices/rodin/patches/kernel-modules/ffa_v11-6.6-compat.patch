@@ -8,7 +8,7 @@ index a111b12..f479ef8 100644
  ccflags-y += -Werror
 +# rodin: when built as an external module on 6.6, make sure the vendor headers
 +# see the MODULE variant of the FFA transport config.
-+ccflags-$(CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT) += -DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1
++ccflags-y += -DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1
 +
  
  #==========================================================================
