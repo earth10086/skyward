@@ -81,7 +81,8 @@ if [ -z "$OUT" ]; then
 fi
 
 # Map the requested kernel flavor to a platform module folder.
-# "official" uses the full HyperOS4 vendor_dlkm module set.
+# "official" keeps the stock HyperOS4 platform ramdisk modules; only the
+# recovery overlay (Skyward binaries, touch stack, TEE HALs) is injected.
 case "$KERNEL_FLAVOR" in
     official)
         PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/official"
