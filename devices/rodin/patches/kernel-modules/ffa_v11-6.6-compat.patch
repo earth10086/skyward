@@ -73,6 +73,22 @@ index f88e123..c5522f4 100644
  
  static void __exit ffa_exit(void)
  {
+diff --git a/drivers/tee/mitee/dynamic_mem.c b/drivers/tee/mitee/dynamic_mem.c
+index 3ba6319..a2b137d 100644
+--- a/drivers/tee/mitee/dynamic_mem.c
++++ b/drivers/tee/mitee/dynamic_mem.c
+@@ -25,6 +25,11 @@
+ #include <linux/gfp.h>
+ #include "dynamic_mem.h"
+ #include "optee_private.h"
++#ifndef MAX_PAGE_ORDER
++/* rodin: 6.6 kernel does not expose MAX_PAGE_ORDER; alias it to MAX_ORDER. */
++#define MAX_PAGE_ORDER MAX_ORDER
++#endif
++
+ 
+ static struct mitee_dynamic_mem_queue memory_queue;
+ 
 diff --git a/drivers/tee/mitee/ffa_abi.c b/drivers/tee/mitee/ffa_abi.c
 index 66c8e28..97a76ee 100644
 --- a/drivers/tee/mitee/ffa_abi.c
@@ -122,6 +138,19 @@ index 1724c40..5b43fad 100644
  #define OPTEE_SHM_NUM_PRIV_PAGES CONFIG_OPTEE_SHM_NUM_PRIV_PAGES
  
  /*
+diff --git a/drivers/tee/mitee/tee/tee_core.c b/drivers/tee/mitee/tee/tee_core.c
+index e6f4127..dfa4dfa 100644
+--- a/drivers/tee/mitee/tee/tee_core.c
++++ b/drivers/tee/mitee/tee/tee_core.c
+@@ -1176,7 +1176,7 @@ int tee_client_cancel_req(struct tee_context *ctx,
+ }
+ 
+ static int tee_client_device_match(struct device *dev,
+-				   const struct device_driver *drv)
++				   struct device_driver *drv)
+ {
+ 	const struct tee_client_device_id *id_table;
+ 	struct tee_client_device *tee_device;
 diff --git a/drivers/tee/teeperf/main.c b/drivers/tee/teeperf/main.c
 index 9c061a1..e5dfd1e 100644
 --- a/drivers/tee/teeperf/main.c
