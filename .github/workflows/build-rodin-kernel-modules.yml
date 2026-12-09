@@ -50,8 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
-          echo "ref=v6.6.164-403Forbidden-g52adee3dc567-20261208-0650" >> "$GITHUB_OUTPUT"
-          echo "commit=52adee3dc56762ccc8159b0bc89b96e985dedad5" >> "$GITHUB_OUTPUT"
+          echo "ref=v6.6.164-403Forbidden-gf384d135169c" >> "$GITHUB_OUTPUT"
+          echo "commit=f384d135169c26e12b6b72ed4c8f16b74d420d26" >> "$GITHUB_OUTPUT"
 
       - name: Free disk space
         run: |
@@ -221,7 +221,7 @@ jobs:
       - name: Place modules into platform-modules folder
         run: |
           set -euo pipefail
-          DEST="devices/rodin/platform-modules/6.6.164-403Forbidden-g52adee3dc567/lib/modules"
+          DEST="devices/rodin/platform-modules/6.6.164-403Forbidden-gf384d135169c/lib/modules"
           mkdir -p "$DEST"
           cp -v /tmp/built-modules/*.ko "$DEST/"
           ls -la "$DEST"
@@ -230,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rodin-kernel-modules-6.6.164
-          path: devices/rodin/platform-modules/6.6.164-403Forbidden-g52adee3dc567/lib/modules/*.ko
+          path: devices/rodin/platform-modules/6.6.164-403Forbidden-gf384d135169c/lib/modules/*.ko
           if-no-files-found: error
 
       - name: Commit and push modules

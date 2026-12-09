@@ -88,7 +88,7 @@ case "$KERNEL_FLAVOR" in
         PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/official"
         ;;
     6.6.164)
-        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-403Forbidden-g52adee3dc567"
+        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-403Forbidden-gf384d135169c"
         ;;
     *)
         echo "Error: unknown kernel flavor: $KERNEL_FLAVOR" >&2
