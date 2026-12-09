@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 /// Rodin (MediaTek mt6899) keeps the recovery table at
 /// `/system/etc/recovery.fstab` (and a copy at `/etc/recovery.fstab`), while
 /// the upstream default targets Qualcomm boards.
-pub const FILES: [&str; 4] = [
+pub const FILES: [&str; 6] = [
     "/system/etc/recovery.fstab",
     "/etc/recovery.fstab",
     "/vendor/etc/fstab.qcom",
     "/odm/etc/fstab.qcom",
+    "/vendor/etc/fstab.mt6899",
+    "/odm/etc/fstab.mt6899",
 ];
 
 /// One filesystem the phone knows about.
