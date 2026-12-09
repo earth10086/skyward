@@ -1,18 +1,18 @@
 name: Build rodin kernel modules
 
-# Manually build the closed-source vendor TEE modules (mitee, teeperf, ffa_v11)
-# from Xiaomi's GPL-published vendor module source, against the selected
-# third-party kernel.  The resulting .ko files are committed to
-# devices/rodin/platform-modules/ so the main Skyward build can use them.
+# Build the closed-source vendor TEE modules (mitee, teeperf, ffa_v11) for the
+# rodin third-party kernels (6.6.163 and 6.6.164) and commit them to
+# devices/rodin/platform-modules/ so the main Skyward build can bundle them.
 on:
   workflow_dispatch:
     inputs:
       kernel-flavor:
-        description: "Kernel flavor to build modules for"
+        description: "Kernel flavor(s) to build modules for"
         required: true
-        default: "6.6.163"
+        default: "all"
         type: choice
         options:
+          - "all"
           - "6.6.163"
           - "6.6.164"
       commit-results:
@@ -23,7 +23,7 @@ on:
       trigger-skyward-build:
         description: "Trigger the main Skyward build workflow after committing"
         required: true
-        default: true
+        default: false
         type: boolean
 
 permissions:
@@ -38,9 +38,16 @@ env:
 
 jobs:
   build-modules:
-    name: Build modules for ${{ inputs.kernel-flavor }}
-    runs-on: ubuntu-latest
+    name: Build modules for ${{ matrix.kernel-flavor }}
+    if: inputs.kernel-flavor == 'all' || inputs.kernel-flavor == matrix.kernel-flavor
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel-flavor:
+          - "6.6.163"
+          - "6.6.164"
     steps:
       - name: Check out Skyward repo
         uses: actions/checkout@v7
@@ -51,22 +58,19 @@ jobs:
         id: kernel
         run: |
           set -euo pipefail
-          case "${{ inputs.kernel-flavor }}" in
+          case "${{ matrix.kernel-flavor }}" in
             6.6.163)
-              # 403Forbidden 提供的历史 6.6.163 标签，继续精确检出。
               echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
               echo "ref=v6.6.163-403Forbidden-g28713455fa9d" >> "$GITHUB_OUTPUT"
               echo "commit=28713455fa9d5890b02f511526e8aa52044e1d32" >> "$GITHUB_OUTPUT"
               ;;
             6.6.164)
-              # 固定到与你提供的 AnyKernel3 zip 一致的 403Forbidden 6.6.164 标签，
-              # 避免模块 vermagic 和你手机上实际运行的内核不匹配。
               echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
               echo "ref=v6.6.164-403Forbidden-g52adee3dc567-20261208-0650" >> "$GITHUB_OUTPUT"
               echo "commit=52adee3dc56762ccc8159b0bc89b96e985dedad5" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "Unknown flavor: ${{ inputs.kernel-flavor }}" >&2
+              echo "Unknown flavor: ${{ matrix.kernel-flavor }}" >&2
               exit 1
               ;;
           esac
@@ -139,7 +143,6 @@ jobs:
           git clone --depth=1 -b "${{ steps.kernel.outputs.ref }}" \
             "https://github.com/${{ steps.kernel.outputs.repo }}.git" /tmp/kernel
           cd /tmp/kernel
-          # Only pin 6.6.163 to a known commit; 6.6.164 tracks the latest branch HEAD.
           expected="${{ steps.kernel.outputs.commit }}"
           if [ -n "$expected" ]; then
             actual=$(git rev-parse HEAD)
@@ -238,10 +241,9 @@ jobs:
           done
 
       - name: Place modules into platform-modules folder
-        if: inputs.commit-results
         run: |
           set -euo pipefail
-          case "${{ inputs.kernel-flavor }}" in
+          case "${{ matrix.kernel-flavor }}" in
             6.6.163)
               DEST="devices/rodin/platform-modules/6.6.163-403Forbidden-g28713455fa9d/lib/modules"
               ;;
@@ -257,6 +259,13 @@ jobs:
           cp -v /tmp/built-modules/*.ko "$DEST/"
           ls -la "$DEST"
 
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rodin-kernel-modules-${{ matrix.kernel-flavor }}
+          path: devices/rodin/platform-modules/*${{ matrix.kernel-flavor }}*/lib/modules/*.ko
+          if-no-files-found: error
+
       - name: Commit and push modules
         if: inputs.commit-results
         run: |
@@ -267,7 +276,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "rodin: update ${{ inputs.kernel-flavor }} kernel TEE modules (${KERNEL_RELEASE})"
+            git commit -m "rodin: update ${{ matrix.kernel-flavor }} kernel TEE modules (${KERNEL_RELEASE})"
             git push origin main
           fi
 
