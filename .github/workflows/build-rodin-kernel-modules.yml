@@ -144,6 +144,11 @@ jobs:
           # vendor modules; compiling every in-tree module is unnecessary.
           make ARCH=arm64 LLVM=1 -j"$JOBS" Image modules_prepare
           echo "KERNEL_RELEASE=$(cat include/config/kernel.release)" >> "$GITHUB_ENV"
+          # Image build only creates vmlinux.symvers; external module builds expect
+          # a top-level Module.symvers file to resolve in-kernel exported symbols.
+          if [ ! -f Module.symvers ] && [ -f vmlinux.symvers ]; then
+            cp -v vmlinux.symvers Module.symvers
+          fi
           ls -la arch/arm64/boot/Image Module.symvers
 
       - name: Check out vendor module source
