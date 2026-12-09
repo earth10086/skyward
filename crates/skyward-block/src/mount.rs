@@ -398,9 +398,10 @@ mod sys {
                 move_mount(&m.mount_point, &at)?;
                 parked.moved.push((m.mount_point.clone(), at));
             } else {
-                // File bind mounts cannot be moved to a directory; unmount
-                // them and remember their source so unpark can bind them back.
-                umount(&m.mount_point)?;
+                // File bind mounts cannot be moved to a directory; detach
+                // them so a process holding the file open keeps working, and
+                // remember their source so unpark can bind them back.
+                umount_detach(&m.mount_point)?;
                 parked.unbound.push((PathBuf::from(&m.root), m.mount_point.clone()));
             }
         }
