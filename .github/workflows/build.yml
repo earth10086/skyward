@@ -64,6 +64,7 @@ jobs:
             devices/rodin \
             tools/rodin \
             crates/skyward-config/src/lib.rs \
+            crates/skyward-block/src/fstab.rs \
             .github/workflows/build.yml \
             .github/workflows/build-rodin-kernel-modules.yml \
             .github/actions/build-rodin-modules
