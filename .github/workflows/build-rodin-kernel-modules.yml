@@ -158,6 +158,15 @@ jobs:
           git clone --depth=1 -b "${DEVICE_MODULES_BRANCH}" \
             "https://github.com/${DEVICE_MODULES_REPO}.git" /tmp/mtk_devmod
 
+      - name: Apply 6.6 compatibility patches
+        run: |
+          set -euo pipefail
+          # The bsp-rodin-v-oss branch targets a newer kernel (6.18+) with
+          # vseq_subsys_initcall and const device_driver in bus_type.match.
+          # These patches adapt it for the 6.6.163/6.6.164 kernels used here.
+          patch -d /tmp/mtk_devmod -p1 \
+            -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/ffa_v11-6.6-compat.patch"
+
       - name: Build vendor TEE modules
         id: build_modules
         run: |
@@ -178,6 +187,7 @@ jobs:
             CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
             CONFIG_DEVICE_MODULES_TMEM_FFA=n \
             CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM=n \
+            ccflags-y="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
             -j"$JOBS" modules
           cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/ffa_v11.ko" /tmp/built-modules/
           cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \

@@ -1,0 +1,38 @@
+From: skyward-rodin-automation
+Subject: [PATCH] ffa_v11: adapt to 6.6 kernel API for recovery module build
+
+The vendor ffa_v11 source targets a newer kernel that has:
+  - const struct device_driver * in bus_type.match
+  - <linux/vseq.h> and vseq_subsys_initcall()
+
+For 6.6.163/6.6.164 recovery module builds we need to:
+  - drop the const qualifier to match the 6.6 bus_type.match signature
+  - replace vseq_subsys_initcall with module_init (we build as a module)
+
+--- a/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c
++++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/bus.c
+@@ -19,7 +19,7 @@
+ static DEFINE_IDA(ffa_bus_id);
+ 
+ static int ffa_device_match(struct device *dev,
+-		     const struct device_driver *drv)
++		     struct device_driver *drv)
+ {
+ 	const struct ffa_device_id *id_table;
+ 	struct ffa_device *ffa_dev;
+--- a/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c
++++ b/drivers/misc/mediatek/trusted_mem/ffa_v11/driver.c
+@@ -24,7 +24,6 @@
+ #include <linux/acpi.h>
+-#include <linux/vseq.h>
+ #include <linux/bitfield.h>
+ #include <linux/cpuhotplug.h>
+ #include <linux/device.h>
+@@ -1636,5 +1635,5 @@
+ 	return 0;
+ }
+-vseq_subsys_initcall(ffa_init);
++module_init(ffa_init);
+ 
+ static void __exit ffa_exit(void)
+ {
