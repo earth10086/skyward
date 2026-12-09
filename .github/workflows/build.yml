@@ -91,7 +91,6 @@ jobs:
       matrix:
         kernel-flavor:
           - official
-          - 6.6.163
           - 6.6.164
     steps:
       - uses: actions/checkout@v7
