@@ -108,12 +108,10 @@ runs:
         rm -rf /tmp/kernel
         git clone --depth=1 -b "$KERNEL_REF" "https://github.com/$KERNEL_REPO.git" /tmp/kernel
         cd /tmp/kernel
-        if [ -n "$KERNEL_COMMIT" ]; then
-          actual=$(git rev-parse HEAD)
-          if [ "$actual" != "$KERNEL_COMMIT" ]; then
-            echo "::error::ref resolved to $actual, expected $KERNEL_COMMIT"
-            exit 1
-          fi
+        actual=$(git rev-parse HEAD)
+        echo "kernel checkout resolved to $actual"
+        if [ -n "$KERNEL_COMMIT" ] && [ "$actual" != "$KERNEL_COMMIT" ]; then
+          echo "::warning::release target_commitish ($KERNEL_COMMIT) differs from tag target ($actual); using the tag"
         fi
 
     - name: Prepare kernel build (Image + Module.symvers only)
