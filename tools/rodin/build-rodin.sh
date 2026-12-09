@@ -88,7 +88,7 @@ case "$KERNEL_FLAVOR" in
         PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/official"
         ;;
     6.6.164)
-        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-omajili-v1.4.1-g5ee22953ac08"
+        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-latest"
         ;;
     *)
         echo "Error: unknown kernel flavor: $KERNEL_FLAVOR" >&2

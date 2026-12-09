@@ -45,13 +45,18 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Resolve kernel source
+      - name: Resolve latest kernel release
         id: kernel
         run: |
           set -euo pipefail
-          echo "repo=omajili-manbu/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
-          echo "ref=v1.4.1" >> "$GITHUB_OUTPUT"
-          echo "commit=5ee22953ac08d7a1d09b727994b23d9ea119e11b" >> "$GITHUB_OUTPUT"
+          REPO="omajili-manbu/Xiaomi_Rodin_Kernel_Enhance"
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+          RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")
+          TAG=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          COMMIT=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('target_commitish',''))")
+          echo "ref=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Latest kernel release: $TAG (target=$COMMIT)"
 
       - name: Free disk space
         run: |
@@ -221,7 +226,7 @@ jobs:
       - name: Place modules into platform-modules folder
         run: |
           set -euo pipefail
-          DEST="devices/rodin/platform-modules/6.6.164-omajili-v1.4.1-g5ee22953ac08/lib/modules"
+          DEST="devices/rodin/platform-modules/6.6.164-latest/lib/modules"
           mkdir -p "$DEST"
           cp -v /tmp/built-modules/*.ko "$DEST/"
           ls -la "$DEST"
@@ -230,7 +235,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rodin-kernel-modules-6.6.164
-          path: devices/rodin/platform-modules/6.6.164-omajili-v1.4.1-g5ee22953ac08/lib/modules/*.ko
+          path: devices/rodin/platform-modules/6.6.164-latest/lib/modules/*.ko
           if-no-files-found: error
 
       - name: Commit and push modules
