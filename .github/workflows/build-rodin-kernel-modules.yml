@@ -179,20 +179,16 @@ jobs:
             CONFIG_DEVICE_MODULES_TMEM_FFA=n \
             CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM=n \
             -j"$JOBS" modules
-          find "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem" \
-            -name 'ffa_v11.ko' -exec cp -v {} /tmp/built-modules/ \;
-
-          # Collect Module.symvers from ffa_v11 so mitee can resolve its symbols.
-          find "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem" \
-            -name 'Module.symvers' -exec cp -v {} /tmp/built-modules/Module.symvers.ffa_v11 \;
+          cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/ffa_v11.ko" /tmp/built-modules/
+          cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \
+            /tmp/built-modules/Module.symvers.ffa_v11
 
           echo "=== building teeperf ==="
           make -C "$KERNEL" ARCH=arm64 LLVM=1 \
             M="$DEVICE_MODULES_PATH/drivers/tee/teeperf" \
             CONFIG_TEE_PERF_SUPPORT=m \
             -j"$JOBS" modules
-          find "$DEVICE_MODULES_PATH/drivers/tee/teeperf" \
-            -name 'teeperf.ko' -exec cp -v {} /tmp/built-modules/ \;
+          cp -v "$DEVICE_MODULES_PATH/drivers/tee/teeperf/teeperf.ko" /tmp/built-modules/
 
           echo "=== building mitee ==="
           make -C "$KERNEL" ARCH=arm64 LLVM=1 \
@@ -200,8 +196,7 @@ jobs:
             CONFIG_MITEE_SUPPORT=m \
             KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
             -j"$JOBS" modules
-          find "$DEVICE_MODULES_PATH/drivers/tee/mitee" \
-            -name 'mitee.ko' -exec cp -v {} /tmp/built-modules/ \;
+          cp -v "$DEVICE_MODULES_PATH/drivers/tee/mitee/mitee.ko" /tmp/built-modules/
 
           echo "Built modules:"
           ls -la /tmp/built-modules/*.ko
