@@ -49,9 +49,9 @@ jobs:
         id: kernel
         run: |
           set -euo pipefail
-          echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
-          echo "ref=v6.6.164-403Forbidden-gf384d135169c" >> "$GITHUB_OUTPUT"
-          echo "commit=f384d135169c26e12b6b72ed4c8f16b74d420d26" >> "$GITHUB_OUTPUT"
+          echo "repo=omajili-manbu/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
+          echo "ref=v1.4.1" >> "$GITHUB_OUTPUT"
+          echo "commit=5ee22953ac08d7a1d09b727994b23d9ea119e11b" >> "$GITHUB_OUTPUT"
 
       - name: Free disk space
         run: |
@@ -133,7 +133,7 @@ jobs:
       - name: Prepare kernel build (Image + Module.symvers only)
         working-directory: /tmp/kernel
         env:
-          KBUILD_BUILD_USER: "403Forbidden"
+          KBUILD_BUILD_USER: "omajili-manbu"
           KBUILD_BUILD_HOST: "github"
         run: |
           set -euo pipefail
@@ -221,7 +221,7 @@ jobs:
       - name: Place modules into platform-modules folder
         run: |
           set -euo pipefail
-          DEST="devices/rodin/platform-modules/6.6.164-403Forbidden-gf384d135169c/lib/modules"
+          DEST="devices/rodin/platform-modules/6.6.164-omajili-v1.4.1-g5ee22953ac08/lib/modules"
           mkdir -p "$DEST"
           cp -v /tmp/built-modules/*.ko "$DEST/"
           ls -la "$DEST"
@@ -230,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rodin-kernel-modules-6.6.164
-          path: devices/rodin/platform-modules/6.6.164-403Forbidden-gf384d135169c/lib/modules/*.ko
+          path: devices/rodin/platform-modules/6.6.164-omajili-v1.4.1-g5ee22953ac08/lib/modules/*.ko
           if-no-files-found: error
 
       - name: Commit and push modules
