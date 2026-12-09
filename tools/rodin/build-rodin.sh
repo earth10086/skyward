@@ -91,6 +91,9 @@ case "$KERNEL_FLAVOR" in
     6.6.164)
         PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/6.6.164-403Forbidden-g52adee3dc567"
         ;;
+    hyperos4)
+        PLATFORM_OVERLAY="${PLATFORM_MODULES_DIR}/hyperos4"
+        ;;
     *)
         echo "Error: unknown kernel flavor: $KERNEL_FLAVOR" >&2
         echo "Supported: official, 6.6.163, 6.6.164" >&2
