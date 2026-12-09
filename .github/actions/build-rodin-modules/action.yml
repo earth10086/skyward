@@ -28,10 +28,8 @@ runs:
         echo "repo=$REPO" >> "$GITHUB_OUTPUT"
         RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")
         TAG=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
-        COMMIT=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('target_commitish',''))")
         echo "ref=$TAG" >> "$GITHUB_OUTPUT"
-        echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-        echo "Latest kernel release: $TAG (target=$COMMIT)"
+        echo "Latest kernel release: $TAG"
 
     - name: Free disk space
       shell: bash
@@ -102,17 +100,12 @@ runs:
       env:
         KERNEL_REPO: ${{ steps.kernel.outputs.repo }}
         KERNEL_REF: ${{ steps.kernel.outputs.ref }}
-        KERNEL_COMMIT: ${{ steps.kernel.outputs.commit }}
       run: |
         set -euo pipefail
         rm -rf /tmp/kernel
         git clone --depth=1 -b "$KERNEL_REF" "https://github.com/$KERNEL_REPO.git" /tmp/kernel
         cd /tmp/kernel
-        actual=$(git rev-parse HEAD)
-        echo "kernel checkout resolved to $actual"
-        if [ -n "$KERNEL_COMMIT" ] && [ "$actual" != "$KERNEL_COMMIT" ]; then
-          echo "::warning::release target_commitish ($KERNEL_COMMIT) differs from tag target ($actual); using the tag"
-        fi
+        echo "kernel checkout resolved to $(git rev-parse HEAD)"
 
     - name: Prepare kernel build (Image + Module.symvers only)
       working-directory: /tmp/kernel
