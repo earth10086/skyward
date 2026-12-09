@@ -143,6 +143,14 @@ jobs:
         run: |
           set -euo pipefail
           make ARCH=arm64 LLVM=1 gki_defconfig
+          # The GKI defconfig in this tree does not enable the TEE subsystem, but
+          # mitee.ko needs the kernel's tee_drv.h and exported TEE symbols. Force
+          # the TEE/OP-TEE configs on so modules_prepare installs the headers and
+          # the resulting Module.symvers contains tee_device_register etc.
+          ./scripts/config --enable CONFIG_TEE
+          ./scripts/config --disable CONFIG_OPTEE
+          ./scripts/config --disable CONFIG_ARM_FFA_TRANSPORT
+          make ARCH=arm64 LLVM=1 olddefconfig
           JOBS="$(nproc)"
           echo "preparing kernel build with ${JOBS} jobs"
           # We only need the kernel image and Module.symvers to build external
@@ -209,7 +217,6 @@ jobs:
           make -C "$KERNEL" ARCH=arm64 LLVM=1 \
             M="$DEVICE_MODULES_PATH/drivers/tee/mitee" \
             CONFIG_MITEE_SUPPORT=m \
-            CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
             KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
             ccflags-y="-DCONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT_MODULE=1" \
             -j"$JOBS" modules
