@@ -14,25 +14,12 @@ load_module() {
         return 0
     fi
     echo "loading $name"
-    # Try a normal load first; on newer kernels the 6.6.118 touch modules have a
-    # different vermagic, so fall back to force load (mirrors the stock system).
-    if timeout 5 insmod "$module" 2>/tmp/insmod-"$name".log; then
-        echo "$name loaded"
-    elif timeout 5 insmod -f "$module" 2>/tmp/insmod-"$name".log; then
-        echo "$name force-loaded"
-    else
-        echo "failed to load $name" >&2
-        cat /tmp/insmod-"$name".log >&2 || true
-    fi
+    timeout 5 insmod "$module" || echo "failed to load $name" >&2
 }
 
 # Load the common touch controller stack. Redmi Turbo 4 ships both Goodix and
 # Focaltech panels, so both drivers are loaded; the right one probes and the
-# other quietly fails. The boost modules mirror the stock system's load set and
-# are required for touch to function on 6.6.164 kernels.
-load_module /skyward/touch/mtk_ioctl_touch_boost.ko
-load_module /skyward/touch/touch_boost.ko
-load_module /skyward/touch/pgboost.ko
+# other quietly fails.
 load_module /skyward/touch/scp.ko
 load_module /skyward/touch/xiaomi_touch_rodin.ko
 load_module /skyward/touch/goodix_core_rodin.ko
