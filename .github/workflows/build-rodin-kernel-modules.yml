@@ -31,9 +31,6 @@ permissions:
   actions: write
 
 env:
-  # Map the flavor to the exact kernel source tag/commit.
-  KERNEL_REPO: server0608/Xiaomi_Rodin_Kernel_Enhance
-  KERNEL_BRANCH: bsp-rodin-v-oss-bp
   DEVICE_MODULES_REPO: omajili-manbu/MTK_kernel_device_modules
   DEVICE_MODULES_BRANCH: bsp-rodin-v-oss
   CLANG_VER: clang-r596125
@@ -50,18 +47,22 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Resolve kernel commit
+      - name: Resolve kernel source
         id: kernel
         run: |
           set -euo pipefail
           case "${{ inputs.kernel-flavor }}" in
             6.6.163)
-              echo "tag=v6.6.163-403Forbidden-g28713455fa9d" >> "$GITHUB_OUTPUT"
+              # 403Forbidden 提供的历史 6.6.163 标签，继续精确检出。
+              echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
+              echo "ref=v6.6.163-403Forbidden-g28713455fa9d" >> "$GITHUB_OUTPUT"
               echo "commit=28713455fa9d5890b02f511526e8aa52044e1d32" >> "$GITHUB_OUTPUT"
               ;;
             6.6.164)
-              echo "tag=v6.6.164-403Forbidden-g52adee3dc567-20261208-0650" >> "$GITHUB_OUTPUT"
-              echo "commit=52adee3dc56762ccc8159b0bc89b96e985dedad5" >> "$GITHUB_OUTPUT"
+              # 使用 403Forbidden 主分支最新源码，不再固定到某个 tag/commit。
+              echo "repo=server0608/Xiaomi_Rodin_Kernel_Enhance" >> "$GITHUB_OUTPUT"
+              echo "ref=bsp-rodin-v-oss-bp" >> "$GITHUB_OUTPUT"
+              echo "commit=" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Unknown flavor: ${{ inputs.kernel-flavor }}" >&2
@@ -83,38 +84,48 @@ jobs:
             flex bison bc libelf-dev libssl-dev dwarves lz4 zip unzip \
             git-lfs
 
+      - name: Cache clang toolchain tarball
+        id: clang-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/clang-r596125.tar.gz
+          key: clang-r596125-${{ env.CLANG_BRANCH }}-${{ env.CLANG_VER }}
+
       - name: Download clang-r596125
         run: |
           set -euo pipefail
           CLANG_DIR="$RUNNER_TEMP/clang"
+          CLANG_TGZ="$RUNNER_TEMP/clang-r596125.tar.gz"
           mkdir -p "$CLANG_DIR"
-          URLS=(
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${CLANG_BRANCH}/${CLANG_VER}.tar.gz"
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/8b6826407e25a197d7cf7ceacab0bf67c11173de/${CLANG_VER}.tar.gz"
-          )
-          ok=""
-          for url in "${URLS[@]}"; do
-            echo "trying $url"
-            rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
-            if curl -fL --retry 3 --connect-timeout 30 --max-time 1200 "$url" -o "$RUNNER_TEMP/clang.tgz" \
-               && tar -xzf "$RUNNER_TEMP/clang.tgz" -C "$CLANG_DIR"; then
-              if [ -x "$CLANG_DIR/bin/clang" ]; then
+
+          if [ -s "$CLANG_TGZ" ]; then
+            echo "clang tarball restored from cache: $CLANG_TGZ"
+          else
+            echo "downloading clang tarball..."
+            URLS=(
+              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${CLANG_BRANCH}/${CLANG_VER}.tar.gz"
+              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/8b6826407e25a197d7cf7ceacab0bf67c11173de/${CLANG_VER}.tar.gz"
+            )
+            ok=""
+            for url in "${URLS[@]}"; do
+              echo "trying $url"
+              if curl -fL --retry 3 --connect-timeout 30 --max-time 1800 "$url" -o "$CLANG_TGZ"; then
                 ok=yes
-              elif [ -x "$CLANG_DIR/$CLANG_VER/bin/clang" ]; then
-                mv "$CLANG_DIR/$CLANG_VER"/* "$CLANG_DIR"/ && ok=yes
+                break
               fi
-              [ -n "$ok" ] && break
+              echo "::warning::download failed: $url"
+            done
+            if [ -z "$ok" ]; then
+              echo "::error::failed to download clang tarball"
+              exit 1
             fi
-            echo "::warning::download/extract failed: $url"
-          done
-          if [ -z "$ok" ]; then
-            echo "::warning::archive endpoints failed, falling back to sparse git clone"
-            rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
-            git clone --depth=1 --filter=blob:none --sparse -b "$CLANG_BRANCH" \
-              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
-              "$RUNNER_TEMP/clang-src"
-            git -C "$RUNNER_TEMP/clang-src" sparse-checkout set "$CLANG_VER"
-            mv "$RUNNER_TEMP/clang-src/$CLANG_VER"/* "$CLANG_DIR"/ || true
+          fi
+
+          echo "extracting clang..."
+          rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
+          tar -xzf "$CLANG_TGZ" -C "$CLANG_DIR"
+          if [ -x "$CLANG_DIR/$CLANG_VER/bin/clang" ]; then
+            mv "$CLANG_DIR/$CLANG_VER"/* "$CLANG_DIR"/ || true
           fi
           test -x "$CLANG_DIR/bin/clang" || { echo "::error::clang binary not found"; ls -la "$CLANG_DIR"; exit 1; }
           echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
@@ -124,15 +135,17 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf /tmp/kernel
-          git clone --depth=1 -b "${{ steps.kernel.outputs.tag }}" \
-            "https://github.com/${KERNEL_REPO}.git" /tmp/kernel
+          git clone --depth=1 -b "${{ steps.kernel.outputs.ref }}" \
+            "https://github.com/${{ steps.kernel.outputs.repo }}.git" /tmp/kernel
           cd /tmp/kernel
-          # Sanity check: the tag should resolve to the expected commit.
-          actual=$(git rev-parse HEAD)
+          # Only pin 6.6.163 to a known commit; 6.6.164 tracks the latest branch HEAD.
           expected="${{ steps.kernel.outputs.commit }}"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::tag resolved to $actual, expected $expected"
-            exit 1
+          if [ -n "$expected" ]; then
+            actual=$(git rev-parse HEAD)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::ref resolved to $actual, expected $expected"
+              exit 1
+            fi
           fi
 
       - name: Prepare kernel build (Image + Module.symvers only)
