@@ -11,10 +11,10 @@ service recovery /system/bin/recovery
     group root
 
 on fs
-    # Load the TEE modules (self-compiled 6.6.164 or HyperOS4 vendor_dlkm)
-    # before the keymint/gatekeeper HAL services are started by keymint.rc.
-    # Force-load is required because the recovery vendor_boot still carries
-    # the stock 6.6.118 kernel.
+    # Load the TEE modules (self-compiled 6.6.164 or official HyperOS4
+    # vendor_dlkm) before the keymint/gatekeeper HAL services are started
+    # by keymint.rc.  Force-load is required because the recovery vendor_boot
+    # still carries the stock 6.6.118 kernel.
     exec u:r:recovery:s0 root root -- /system/bin/sh /system/bin/skyward-tee-load.sh
 
 on boot

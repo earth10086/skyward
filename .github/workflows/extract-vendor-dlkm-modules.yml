@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       flavor:
-        description: "Flavor name for the extracted module set"
+        description: "Flavor name for the extracted module set (use 'official' for the HyperOS4 vendor_dlkm modules)"
         required: true
-        default: "hyperos4"
+        default: "official"
         type: string
       vendor-dlkm-url:
         description: "Optional URL to download vendor_dlkm.img from (leave empty to use devices/rodin/vendor_dlkm.img)"
