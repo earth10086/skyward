@@ -128,13 +128,6 @@ jobs:
       - name: Build the packer
         run: cargo build --locked --release -p skyward-pack
 
-      - name: Build 6.6.164 TEE modules
-        if: matrix.kernel-flavor == '6.6.164'
-        uses: ./.github/actions/build-rodin-modules
-        with:
-          commit-results: false
-          trigger-skyward-build: false
-
       - name: Gather them
         run: |
           mkdir -p tools
