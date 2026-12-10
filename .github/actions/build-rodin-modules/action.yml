@@ -190,6 +190,15 @@ runs:
         echo "Built modules: $(ls -1 /tmp/built-modules/*.ko | wc -l)"
         ls -la /tmp/built-modules/*.ko
 
+        echo "Stripping debug symbols from built modules..."
+        for ko in /tmp/built-modules/*.ko; do
+          [ -f "$ko" ] || continue
+          # Strip debug symbols to keep the vendor_boot image under 64 MiB.
+          # --strip-unneeded keeps the symbol table needed for module loading.
+          strip --strip-unneeded "$ko" || true
+        done
+        ls -la /tmp/built-modules/*.ko
+
         echo "vermagic of sample modules:"
         for ko in /tmp/built-modules/*.ko; do
           [ -f "$ko" ] || continue
