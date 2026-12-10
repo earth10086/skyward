@@ -1,25 +1,8 @@
-# Skyward: the stock vendor_boot recovery ramdisk only starts fastbootd.
-# Add a recovery service and, once the boot trigger fires, stop fastbootd,
-# load the touch/haptic stack, and start Skyward.
+# Skyward: the stock vendor_boot recovery ramdisk already defines
+# /system/bin/recovery in system/etc/init/hw/init.rc, so this file only
+# adds the early-init / boot triggers needed to hand control over to Skyward.
 on early-init
     setenforce 0
-
-service recovery /system/bin/recovery
-    class core
-    seclabel u:r:recovery:s0
-    user root
-    group root
-
-# tee-supplicant is started by the Skyward keymint setup script once /vendor
-# is mounted and the MItee binaries have been bind-mounted onto trusted paths.
-service tee-supplicant /vendor/bin/tee-supplicant
-    class core
-    user system
-    group system secure_element nfc
-    capabilities SYS_RAWIO
-    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
-    seclabel u:r:recovery:s0
-    disabled
 
 on boot
     stop vendor.fastboot-default
