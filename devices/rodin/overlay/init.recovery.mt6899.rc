@@ -1,7 +1,3 @@
-# rodin recovery init: keep the stock MediaTek USB / platform helpers that the
-# base vendor_boot image expects.  The base init.rc already imports
-# /init.recovery.hardware.rc, so the Skyward recovery service is loaded without
-# an extra import here.
 import /init.recovery.project.rc
 
 on init

@@ -1,8 +1,14 @@
-# Skyward: the stock vendor_boot recovery ramdisk already defines
-# /system/bin/recovery in system/etc/init/hw/init.rc, so this file only
-# adds the early-init / boot triggers needed to hand control over to Skyward.
+# Skyward: the stock vendor_boot recovery ramdisk only starts fastbootd.
+# Add a recovery service and, once the boot trigger fires, stop fastbootd,
+# load the touch/haptic stack, and start Skyward.
 on early-init
     setenforce 0
+
+service recovery /system/bin/recovery
+    class core
+    seclabel u:r:recovery:s0
+    user root
+    group root
 
 on boot
     stop vendor.fastboot-default
