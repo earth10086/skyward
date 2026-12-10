@@ -29,21 +29,59 @@ sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
 # they depend on.
 load = []
 
-# Rodin-specific recovery setup: mount persist and set TEE node permissions
-# before MItee services for data decryption are started.
+# K60-Ultra-style MItee setup for rodin: bind-mount the ramdisk CA binaries
+# onto the trusted /vendor/bin paths, load TEE modules, start tee-supplicant,
+# and then let the keymint/gatekeeper/weaver/secure_element services start.
 [[service]]
-path = "/system/bin/skyward-rodin-init.sh"
+path = "/system/bin/skyward-keymint-setup.sh"
 oneshot = true
 user = "root"
 groups = ["root"]
 
-# MItee keymint/gatekeeper: bind-mount the ramdisk binaries onto the trusted
-# /vendor/bin paths and start tee-supplicant once /vendor is mounted.
 [[service]]
-path = "/system/bin/skyward-keymint-start.sh"
-oneshot = true
-user = "root"
-groups = ["root"]
+path = "/vendor/bin/tee-supplicant"
+libraries = ["/skyward/lib64", "/system/lib64", "/vendor/lib64"]
+user = "system"
+groups = ["system", "secure_element", "nfc"]
+capabilities = ["SYS_RAWIO"]
+
+[[service]]
+path = "/system/bin/skyward-keymint-wrapper.sh"
+args = ["keymint"]
+libraries = ["/skyward/lib64", "/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
+registers = [
+    "android.hardware.security.keymint.IRemotelyProvisionedComponent/default",
+    "android.hardware.security.sharedsecret.ISharedSecret/default",
+    "android.hardware.security.secureclock.ISecureClock/default",
+]
+user = "system"
+groups = ["system", "drmrpc"]
+
+[[service]]
+path = "/system/bin/skyward-keymint-wrapper.sh"
+args = ["secure_element"]
+libraries = ["/skyward/lib64", "/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.secure_element.ISecureElement/eSE1"
+registers = ["android.hardware.secure_element.ISecureElement/eSE2"]
+user = "system"
+groups = ["system", "secure_element", "nfc"]
+
+[[service]]
+path = "/system/bin/skyward-keymint-wrapper.sh"
+args = ["weaver"]
+libraries = ["/skyward/lib64", "/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.weaver.IWeaver/default"
+user = "2902"
+groups = ["system", "drmrpc"]
+
+[[service]]
+path = "/system/bin/skyward-keymint-wrapper.sh"
+args = ["gatekeeper"]
+libraries = ["/skyward/lib64", "/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
+user = "system"
+groups = ["system"]
 
 # The touchscreen: the patched stock modules bring the controller up on its
 # AP-side path, and Xiaomi's TouchReport turns its raw frames into the input

@@ -10,6 +10,17 @@ service recovery /system/bin/recovery
     user root
     group root
 
+# tee-supplicant is started by the Skyward keymint setup script once /vendor
+# is mounted and the MItee binaries have been bind-mounted onto trusted paths.
+service tee-supplicant /vendor/bin/tee-supplicant
+    class core
+    user system
+    group system secure_element nfc
+    capabilities SYS_RAWIO
+    setenv LD_LIBRARY_PATH /skyward/lib64:/system/lib64:/vendor/lib64
+    seclabel u:r:recovery:s0
+    disabled
+
 on boot
     stop vendor.fastboot-default
     # Load the touch controller and haptic motor modules, and start
