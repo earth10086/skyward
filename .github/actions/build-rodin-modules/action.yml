@@ -194,12 +194,23 @@ runs:
         ls -la /tmp/built-modules/*.ko
 
         echo "Stripping debug symbols from built modules..."
-        for ko in /tmp/built-modules/*.ko; do
-          [ -f "$ko" ] || continue
-          # Strip debug symbols to keep the vendor_boot image under 64 MiB.
-          # --strip-unneeded keeps the symbol table needed for module loading.
-          strip --strip-unneeded "$ko" || true
-        done
+        # The default host strip cannot handle AArch64 kernel modules; use
+        # llvm-strip from the downloaded clang toolchain.
+        if command -v llvm-strip >/dev/null 2>&1; then
+          STRIP=llvm-strip
+        elif [ -x "$RUNNER_TEMP/clang/bin/llvm-strip" ]; then
+          STRIP="$RUNNER_TEMP/clang/bin/llvm-strip"
+        else
+          echo "WARNING: llvm-strip not found; modules may be unstripped and exceed partition size" >&2
+          STRIP=""
+        fi
+        if [ -n "$STRIP" ]; then
+          for ko in /tmp/built-modules/*.ko; do
+            [ -f "$ko" ] || continue
+            # --strip-unneeded keeps the symbol table needed for module loading.
+            "$STRIP" --strip-unneeded "$ko"
+          done
+        fi
         ls -la /tmp/built-modules/*.ko
 
         echo "vermagic of sample modules:"
