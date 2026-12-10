@@ -169,6 +169,8 @@ runs:
         make -C "$KERNEL" ARCH=arm64 LLVM=1 \
           M="$DEVICE_MODULES_PATH" \
           KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
+          CONFIG_MITEE_SUPPORT=m \
+          CONFIG_TEE_PERF_SUPPORT=m \
           -j"$JOBS" modules
 
         echo "=== collecting built modules ==="

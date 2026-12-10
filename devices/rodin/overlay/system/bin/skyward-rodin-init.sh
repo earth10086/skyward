@@ -80,6 +80,33 @@ start_bg() {
 export LD_LIBRARY_PATH=/skyward/lib64:/system/lib64:/vendor/lib64
 export LD_PRELOAD=/skyward/lib64/librodin_libcxx_compat.so
 
+# Load the TEE kernel modules first.  ffa_v11 provides the FFA transport,
+# mitee is the TEE driver, and teeperf is required for TEE performance.
+# On 6.6.164 these are rebuilt; on official HyperOS4 they are the stock
+# modules (force-loaded by the kernel because CONFIG_MODULE_FORCE_LOAD=y).
+load_tee_module() {
+    mod="$1"
+    if [ -f "/lib/modules/${mod}.ko" ]; then
+        if insmod "/lib/modules/${mod}.ko" 2>/dev/null; then
+            log "loaded ${mod}.ko"
+        else
+            log "failed to load ${mod}.ko (may already be loaded or mismatch)"
+        fi
+    else
+        log "missing ${mod}.ko"
+    fi
+}
+
+load_tee_module ffa_v11
+load_tee_module mitee
+load_tee_module teeperf
+load_tee_module sec
+load_tee_module rpmb
+load_tee_module rpmb-mtk
+
+# Wait for the TEE device nodes to appear.
+sleep 0.5
+
 # Start MItee/TEE services directly instead of relying on init.rc service
 # definitions, which cause init to crash in recovery when the binaries are
 # bind-mounted after /vendor is mounted.
