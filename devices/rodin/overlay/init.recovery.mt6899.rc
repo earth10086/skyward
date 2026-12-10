@@ -1,4 +1,7 @@
+# rodin recovery init: import the Skyward hardware rc and keep the stock
+# MediaTek USB / platform helpers that the base vendor_boot image expects.
 import /init.recovery.project.rc
+import /init.recovery.hardware.rc
 
 on init
     setprop sys.usb.configfs 1
