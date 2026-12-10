@@ -1,0 +1,11 @@
+diff --git a/drivers/tee/Makefile b/drivers/tee/Makefile
+index 5a5c5e5..6b6c6c6 100644
+--- a/drivers/tee/Makefile
++++ b/drivers/tee/Makefile
+@@ -1,4 +1,5 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
++obj-$(CONFIG_MITEE_SUPPORT) += mitee/
+ obj-$(CONFIG_TEE_PERF_SUPPORT) += teeperf/
+ obj-$(CONFIG_TRUSTONIC_TEE_SUPPORT) += gud/
+ obj-$(CONFIG_MICROTRUST_TEE_SUPPORT) += teei/

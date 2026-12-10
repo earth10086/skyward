@@ -140,6 +140,8 @@ runs:
         set -euo pipefail
         patch -d /tmp/mtk_devmod -p1 \
           -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/ffa_v11-6.6-compat.patch"
+        patch -d /tmp/mtk_devmod -p1 \
+          -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/mitee-build-integration.patch"
 
     - name: Build all vendor modules for rodin
       id: build_modules
