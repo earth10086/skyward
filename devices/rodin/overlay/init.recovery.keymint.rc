@@ -4,8 +4,8 @@
 #
 # rodin's MItee TEE authenticates client applications by their executable
 # path; only paths under /vendor/bin/ and /vendor/bin/hw/ are trusted.
-# Bind-mount the binaries from /skyward/bin/ onto those trusted paths
-# before starting the services.
+# The bind-mount is done by /system/bin/skyward-keymint-start.sh after
+# Skyward has mounted /vendor, so that vendor mounting is not blocked.
 
 service tee-supplicant /vendor/bin/tee-supplicant
     class core
@@ -58,34 +58,6 @@ service vendor.weaver_nxp /vendor/bin/hw/android.hardware.weaver-service.nxp
     interface aidl android.hardware.weaver.IWeaver/default
     seclabel u:r:recovery:s0
     disabled
-
-on fs
-    mkdir /mnt/vendor/persist 0755 root root
-    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist ro noatime nosuid nodev wait noload
-    chmod 0660 /dev/tee0
-    chmod 0660 /dev/teepriv0
-    chmod 0660 /dev/rpmb0
-    chmod 0660 /dev/mmcblk0rpmb
-    chmod 0660 /dev/ufs-bsg0
-    chmod 0666 /dev/kmsg
-    chown system system /dev/tee0
-    chown system system /dev/teepriv0
-    chown system system /dev/rpmb0
-    chown system system /dev/mmcblk0rpmb
-    chown system system /dev/ufs-bsg0
-    setprop vendor.teefs_state ready
-    setprop ro.hardware.gatekeeper mitee
-
-    # Bind-mount MItee CA binaries onto the trusted vendor paths.
-    mkdir /vendor/bin 0755 root root
-    mkdir /vendor/bin/hw 0755 root root
-    mount none /skyward/bin/tee-supplicant /vendor/bin/tee-supplicant bind
-    mount none /skyward/bin/android.hardware.security.keymint@3.0-service.mitee /vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee bind
-    mount none /skyward/bin/android.hardware.gatekeeper-service.mitee /vendor/bin/hw/android.hardware.gatekeeper-service.mitee bind
-    mount none /skyward/bin/vendor.xiaomi.hardware.secure_element-service /vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service bind
-    mount none /skyward/bin/android.hardware.weaver-service.nxp /vendor/bin/hw/android.hardware.weaver-service.nxp bind
-
-    start tee-supplicant
 
 on property:init.svc.tee-supplicant=running
     start vendor.keymint-mitee

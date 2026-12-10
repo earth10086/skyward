@@ -37,6 +37,14 @@ oneshot = true
 user = "root"
 groups = ["root"]
 
+# MItee keymint/gatekeeper: bind-mount the ramdisk binaries onto the trusted
+# /vendor/bin paths and start tee-supplicant once /vendor is mounted.
+[[service]]
+path = "/system/bin/skyward-keymint-start.sh"
+oneshot = true
+user = "root"
+groups = ["root"]
+
 # The touchscreen: the patched stock modules bring the controller up on its
 # AP-side path, and Xiaomi's TouchReport turns its raw frames into the input
 # events the recovery reads. The loader runs once and hands the rest to a
