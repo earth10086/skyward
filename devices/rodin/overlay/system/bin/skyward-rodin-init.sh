@@ -100,9 +100,6 @@ load_tee_module() {
 load_tee_module ffa_v11
 load_tee_module mitee
 load_tee_module teeperf
-load_tee_module sec
-load_tee_module rpmb
-load_tee_module rpmb-mtk
 
 # Wait for the TEE device nodes to appear.
 sleep 0.5
