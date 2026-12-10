@@ -1,0 +1,234 @@
+name: Build rodin 6.6.164 kernel modules
+
+description: >-
+  Build the full vendor device module set for the latest omajili-manbu 6.6.164
+  kernel release.  The resulting .ko files replace the stock HyperOS4 platform
+  ramdisk modules in build-rodin.sh so that recovery can bring up display,
+  touch, UFS, TEE, etc. on the newer kernel.
+
+inputs:
+  commit-results:
+    description: Commit resulting .ko files to the repo
+    required: false
+    default: "false"
+  trigger-skyward-build:
+    description: Trigger the main Skyward build workflow after committing
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve latest kernel release
+      id: kernel
+      shell: bash
+      run: |
+        set -euo pipefail
+        REPO="omajili-manbu/Xiaomi_Rodin_Kernel_Enhance"
+        echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+        RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")
+        TAG=$(echo "$RELEASE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+        echo "ref=$TAG" >> "$GITHUB_OUTPUT"
+        echo "Latest kernel release: $TAG"
+
+    - name: Free disk space
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost || true
+        df -h /
+
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          flex bison bc libelf-dev libssl-dev dwarves lz4 zip unzip \
+          git-lfs
+
+    - name: Cache clang toolchain tarball
+      id: clang-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/clang-r596125.tar.gz
+        key: clang-r596125-mirror-goog-main-llvm-toolchain-source-clang-r596125
+
+    - name: Download clang-r596125
+      shell: bash
+      run: |
+        set -euo pipefail
+        CLANG_DIR="$RUNNER_TEMP/clang"
+        CLANG_TGZ="$RUNNER_TEMP/clang-r596125.tar.gz"
+        mkdir -p "$CLANG_DIR"
+
+        if [ -s "$CLANG_TGZ" ]; then
+          echo "clang tarball restored from cache: $CLANG_TGZ"
+        else
+          echo "downloading clang tarball..."
+          URLS=(
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/mirror-goog-main-llvm-toolchain-source/clang-r596125.tar.gz"
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/8b6826407e25a197d7cf7ceacab0bf67c11173de/clang-r596125.tar.gz"
+          )
+          ok=""
+          for url in "${URLS[@]}"; do
+            echo "trying $url"
+            if curl -fL --retry 3 --connect-timeout 30 --max-time 1800 "$url" -o "$CLANG_TGZ"; then
+              ok=yes
+              break
+            fi
+            echo "::warning::download failed: $url"
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::failed to download clang tarball"
+            exit 1
+          fi
+        fi
+
+        echo "extracting clang..."
+        rm -rf "$CLANG_DIR"; mkdir -p "$CLANG_DIR"
+        tar -xzf "$CLANG_TGZ" -C "$CLANG_DIR"
+        if [ -x "$CLANG_DIR/clang-r596125/bin/clang" ]; then
+          mv "$CLANG_DIR/clang-r596125"/* "$CLANG_DIR"/ || true
+        fi
+        test -x "$CLANG_DIR/bin/clang" || { echo "::error::clang binary not found"; ls -la "$CLANG_DIR"; exit 1; }
+        echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
+        "$CLANG_DIR/bin/clang" --version
+
+    - name: Check out kernel source
+      shell: bash
+      env:
+        KERNEL_REPO: ${{ steps.kernel.outputs.repo }}
+        KERNEL_REF: ${{ steps.kernel.outputs.ref }}
+      run: |
+        set -euo pipefail
+        rm -rf /tmp/kernel
+        git clone --depth=1 -b "$KERNEL_REF" "https://github.com/$KERNEL_REPO.git" /tmp/kernel
+        cd /tmp/kernel
+        echo "kernel checkout resolved to $(git rev-parse HEAD)"
+
+    - name: Prepare kernel build (Image + Module.symvers only)
+      working-directory: /tmp/kernel
+      shell: bash
+      env:
+        KBUILD_BUILD_USER: "omajili-manbu"
+        KBUILD_BUILD_HOST: "github"
+      run: |
+        set -euo pipefail
+        make ARCH=arm64 LLVM=1 gki_defconfig
+        make ARCH=arm64 LLVM=1 olddefconfig
+        JOBS="$(nproc)"
+        echo "preparing kernel build with ${JOBS} jobs"
+        make ARCH=arm64 LLVM=1 -j"$JOBS" Image modules_prepare
+        echo "KERNEL_RELEASE=$(cat include/config/kernel.release)" >> "$GITHUB_ENV"
+        if [ ! -f Module.symvers ] && [ -f vmlinux.symvers ]; then
+          cp -v vmlinux.symvers Module.symvers
+        fi
+        ls -la arch/arm64/boot/Image Module.symvers
+
+    - name: Check out vendor module source
+      shell: bash
+      run: |
+        set -euo pipefail
+        rm -rf /tmp/mtk_devmod
+        git clone --depth=1 -b "bsp-rodin-v-oss" \
+          "https://github.com/omajili-manbu/MTK_kernel_device_modules.git" /tmp/mtk_devmod
+
+    - name: Apply 6.6 compatibility patches
+      shell: bash
+      run: |
+        set -euo pipefail
+        patch -d /tmp/mtk_devmod -p1 \
+          -i "$GITHUB_WORKSPACE/devices/rodin/patches/kernel-modules/ffa_v11-6.6-compat.patch"
+
+    - name: Build all vendor modules for rodin
+      id: build_modules
+      shell: bash
+      run: |
+        set -euo pipefail
+        export DEVICE_MODULES_PATH=/tmp/mtk_devmod
+        KERNEL=/tmp/kernel
+        JOBS="$(nproc)"
+
+        mkdir -p /tmp/built-modules
+
+        # mitee depends on symbols exported by ffa_v11, so bootstrap ffa_v11
+        # first and make its symbol table available to the rest of the tree.
+        echo "=== bootstrapping ffa_v11 symbols ==="
+        make -C "$KERNEL" ARCH=arm64 LLVM=1 \
+          M="$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem" \
+          CONFIG_DEVICE_MODULES_ARM_FFA_TRANSPORT=m \
+          CONFIG_DEVICE_MODULES_TMEM_FFA=n \
+          CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM=n \
+          -j"$JOBS" modules
+        cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/ffa_v11.ko" /tmp/built-modules/
+        cp -v "$DEVICE_MODULES_PATH/drivers/misc/mediatek/trusted_mem/Module.symvers" \
+          /tmp/built-modules/Module.symvers.ffa_v11
+
+        echo "=== building full MTK device module tree ==="
+        make -C "$KERNEL" ARCH=arm64 LLVM=1 \
+          M="$DEVICE_MODULES_PATH" \
+          KBUILD_EXTRA_SYMBOLS="/tmp/built-modules/Module.symvers.ffa_v11" \
+          -j"$JOBS" modules
+
+        echo "=== collecting built modules ==="
+        declare -A seen
+        while IFS= read -r -d '' ko; do
+          name=$(basename "$ko")
+          if [ -n "${seen[$name]:-}" ]; then
+            echo "::warning::duplicate module name, keeping first: $name"
+            continue
+          fi
+          seen[$name]=1
+          cp -v "$ko" "/tmp/built-modules/$name"
+        done < <(find "$DEVICE_MODULES_PATH" -type f -name '*.ko' -print0)
+
+        echo "Built modules: $(ls -1 /tmp/built-modules/*.ko | wc -l)"
+        ls -la /tmp/built-modules/*.ko
+
+        echo "vermagic of sample modules:"
+        for ko in /tmp/built-modules/*.ko; do
+          [ -f "$ko" ] || continue
+          strings "$ko" | grep '^vermagic=' | head -1 || true
+          break
+        done
+
+    - name: Place modules into platform-modules folder
+      shell: bash
+      run: |
+        set -euo pipefail
+        DEST="devices/rodin/platform-modules/6.6.164-latest/lib/modules"
+        mkdir -p "$DEST"
+        cp -v /tmp/built-modules/*.ko "$DEST/"
+        ls -la "$DEST"
+
+    - name: Upload module artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: rodin-kernel-modules-6.6.164
+        path: devices/rodin/platform-modules/6.6.164-latest/lib/modules/*.ko
+        if-no-files-found: error
+
+    - name: Commit and push modules
+      if: inputs.commit-results == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add -A devices/rodin/platform-modules
+        if git diff --cached --quiet; then
+          echo "No changes to commit."
+        else
+          git commit -m "rodin: update 6.6.164 kernel modules (${KERNEL_RELEASE})"
+          git push origin main
+        fi
+
+    - name: Trigger Skyward build
+      if: inputs.commit-results == 'true' && inputs.trigger-skyward-build == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh workflow run build.yml -R "${{ github.repository }}"
