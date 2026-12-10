@@ -1,0 +1,6 @@
+# Scripts and init files that run on Android must keep Unix line endings.
+*.sh text eol=lf
+*.rc text eol=lf
+*.toml text eol=lf
+*.py text eol=lf
+*.rs text eol=lf
