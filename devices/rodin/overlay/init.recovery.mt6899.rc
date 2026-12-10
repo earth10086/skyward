@@ -1,5 +1,4 @@
 import /init.recovery.project.rc
-import /init.recovery.keymint.rc
 
 on init
     setprop sys.usb.configfs 1

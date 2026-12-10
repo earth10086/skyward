@@ -70,6 +70,32 @@ bind_mount /skyward/bin/android.hardware.gatekeeper-service.mitee /vendor/bin/hw
 bind_mount /skyward/bin/vendor.xiaomi.hardware.secure_element-service /vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service
 bind_mount /skyward/bin/android.hardware.weaver-service.nxp /vendor/bin/hw/android.hardware.weaver-service.nxp
 
+start_bg() {
+    label="$1"
+    shift
+    nohup "$@" >/tmp/skyward-${label}.log 2>&1 &
+    log "started $label (pid $!)"
+}
+
+export LD_LIBRARY_PATH=/skyward/lib64:/system/lib64:/vendor/lib64
+export LD_PRELOAD=/skyward/lib64/librodin_libcxx_compat.so
+
+# Start MItee/TEE services directly instead of relying on init.rc service
+# definitions, which cause init to crash in recovery when the binaries are
+# bind-mounted after /vendor is mounted.
+start_bg tee-supplicant /vendor/bin/tee-supplicant
+
+# Give tee-supplicant a moment to bring up the TEE before starting keymint.
+sleep 0.5
+
+start_bg keymint /vendor/bin/hw/android.hardware.security.keymint@3.0-service.mitee
+start_bg secure_element /vendor/bin/hw/vendor.xiaomi.hardware.secure_element-service
+start_bg weaver /vendor/bin/hw/android.hardware.weaver-service.nxp
+
+# Gatekeeper depends on secure_element being ready; delay it slightly.
+sleep 0.5
+start_bg gatekeeper /vendor/bin/hw/android.hardware.gatekeeper-service.mitee
+
 setprop vendor.skyward.keymint_ready 1
-log "rodin-init: keymint bind-mounts done"
+log "rodin-init: keymint bind-mounts and direct starts done"
 exit 0
