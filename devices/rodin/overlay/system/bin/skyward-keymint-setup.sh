@@ -3,8 +3,9 @@
 # the trusted /vendor/bin paths, load TEE modules, start tee-supplicant, and
 # tell the Skyward keymint/gatekeeper/weaver/secure_element services they may
 # start once tee-supplicant is ready.
-
-set -e
+#
+# This script is intentionally non-fatal: if keymint cannot be brought up the
+# recovery should still boot so the user can see logs and report the issue.
 
 log() {
     echo "$@" >&2
@@ -24,10 +25,23 @@ wait_for_init_service() {
     return 1
 }
 
-# /vendor is already mounted by the time this Skyward service runs.
-if ! grep -q " /vendor " /proc/mounts 2>/dev/null; then
-    log "skyward-keymint-setup: /vendor not mounted, aborting"
-    exit 1
+# Wait for /vendor to be mounted by Skyward before touching vendor paths.
+wait_for_vendor() {
+    timeout_ms="${1:-30000}"
+    elapsed=0
+    while [ "$elapsed" -lt "$timeout_ms" ]; do
+        if grep -q " /vendor " /proc/mounts 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+        elapsed=$((elapsed + 100))
+    done
+    return 1
+}
+
+if ! wait_for_vendor 30000; then
+    log "skyward-keymint-setup: /vendor not mounted after 30s, giving up"
+    exit 0
 fi
 
 # Load TEE modules.  On the stock HyperOS4 6.6.118 kernel they are already
@@ -52,7 +66,7 @@ bind_mount() {
     dst="$2"
     if [ ! -f "$src" ]; then
         log "bind_mount: missing source $src"
-        return 1
+        return 0
     fi
     if [ -f "$dst" ] && [ ! -L "$dst" ]; then
         mv "$dst" "${dst}.skyward" 2>/dev/null || true
@@ -60,9 +74,9 @@ bind_mount() {
     if [ -L "$dst" ]; then
         rm -f "$dst" 2>/dev/null || true
     fi
-    mount -o bind "$src" "$dst" || {
+    mount -o bind "$src" "$dst" 2>/dev/null || {
         log "bind_mount: failed to bind $src -> $dst"
-        return 1
+        return 0
     }
     log "bind_mount: $src -> $dst"
 }
@@ -78,17 +92,17 @@ chmod 0660 /dev/tee0 /dev/teepriv0 /dev/rpmb0 /dev/mmcblk0rpmb /dev/ufs-bsg0 2>/
 chown system:system /dev/tee0 /dev/teepriv0 /dev/rpmb0 /dev/mmcblk0rpmb /dev/ufs-bsg0 2>/dev/null || true
 chmod 0666 /dev/kmsg 2>/dev/null || true
 
-setprop vendor.teefs_state ready
-setprop ro.hardware.gatekeeper mitee
+setprop vendor.teefs_state ready || true
+setprop ro.hardware.gatekeeper mitee || true
 
 # Start the init-managed tee-supplicant service and wait for it.
-setprop ctl.start tee-supplicant
+setprop ctl.start tee-supplicant || true
 if wait_for_init_service tee-supplicant 15000; then
     log "tee-supplicant is running"
+    setprop vendor.tee.ready 1 || true
 else
-    log "tee-supplicant did not start in time"
+    log "tee-supplicant did not start in time, keymint services will not start"
 fi
 
-setprop vendor.tee.ready 1
 log "skyward-keymint-setup finished"
 exit 0
