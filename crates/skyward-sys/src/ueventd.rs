@@ -85,10 +85,14 @@ pub fn accounts(files: &[&str]) -> HashMap<String, u32> {
 }
 
 /// What a rule calls an account, as a number. The phone's own programs are
-/// given accounts of their own, numbered in their names.
+/// given accounts of their own, numbered in their names, and an init script
+/// may name one by its number alone (e.g. `user 2902` for a weaver HAL).
 pub fn account(known: &HashMap<String, u32>, name: &str) -> Option<u32> {
     if let Some(id) = known.get(name) {
         return Some(*id);
+    }
+    if let Ok(id) = name.parse() {
+        return Some(id);
     }
     name.strip_prefix("oem_").and_then(|n| n.parse().ok())
 }
@@ -228,6 +232,11 @@ mod tests {
     fn a_phones_own_accounts_are_read_from_its_name_for_them() {
         let parsed = rules("/dev/diag 0660 system oem_2901\n", &known());
         assert_eq!(parsed[0].gid, 2901);
+    }
+
+    #[test]
+    fn an_account_named_by_its_number_is_taken_as_it_is() {
+        assert_eq!(account(&known(), "2902"), Some(2902));
     }
 
     #[test]

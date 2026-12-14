@@ -41,18 +41,33 @@ impl Encryption {
     }
 }
 
+/// The entry whose `keydirectory` holds a key vold wrote for encrypting the
+/// partition as a whole. Some makers (e.g. rodin's HyperOS) name that
+/// directory but leave `metadata_encryption` out of their table; the key is
+/// then the only word the phone gives for the partition being encrypted.
+fn written_key(entries: &[Entry]) -> Option<&Entry> {
+    entries.iter().find(|entry| {
+        let Some(dir) = entry.extra("keydirectory") else { return false };
+        let key = Path::new(dir).join(KEY_DIR);
+        key.join("encrypted_key").is_file() && key.join("version").is_file()
+    })
+}
+
 /// The entry that has the partition encrypted whole, and how, among those
 /// the phone's table has for it: a phone may name the partition once per
 /// filesystem it might hold, and say how it is encrypted in one of them.
-/// Nothing where none says so, and the filesystem is then read and written
-/// on the partition itself.
+/// A key vold wrote for it says so as well, when the table left the word
+/// out. Nothing where neither says so, and the filesystem is then read and
+/// written on the partition itself.
 pub fn whole(entries: &[Entry]) -> Result<Option<(&Entry, Encryption)>> {
     for entry in entries {
         if let Some(encryption) = Encryption::of(entry)? {
             return Ok(Some((entry, encryption)));
         }
     }
-    Ok(None)
+    // Android's default for a whole partition is aes-256-xts with a raw key;
+    // a hardware-wrapped one is named explicitly with :wrappedkey_v0.
+    Ok(written_key(entries).map(|entry| (entry, Encryption { cipher: CIPHERS[0].1.to_string(), wrapped: false })))
 }
 
 /// Whether the phone's table has the partition's files encrypted one by
@@ -175,6 +190,28 @@ mod tests {
     fn the_key_is_in_a_directory_under_the_one_the_phone_names() {
         let e = entry("keydirectory=/metadata/vold/metadata_encryption");
         assert_eq!(key_dir(&e).unwrap(), Path::new("/metadata/vold/metadata_encryption/key"));
+    }
+
+    #[test]
+    fn a_key_vold_wrote_says_the_partition_is_encrypted_whole() {
+        let dir = std::env::temp_dir().join(format!("skyward-encryption-{}", std::process::id()));
+        let key = dir.join(KEY_DIR);
+        std::fs::create_dir_all(&key).unwrap();
+        std::fs::write(key.join("version"), "1").unwrap();
+        std::fs::write(key.join("encrypted_key"), [0u8; 92]).unwrap();
+        let said = format!("keydirectory={}", dir.display());
+        let mut e = entry(&said);
+        e.extras.push("fileencryption=aes-256-xts:aes-256-cts:v2".into());
+        let (_, encryption) = whole(&[e]).unwrap().expect("encrypted whole");
+        assert_eq!(encryption, Encryption { cipher: "aes-xts-plain64".into(), wrapped: false });
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn no_word_and_no_key_leave_the_partition_plain() {
+        let dir = std::env::temp_dir().join(format!("skyward-plain-{}", std::process::id()));
+        let said = format!("keydirectory={}", dir.display());
+        assert!(whole(&[entry(&said)]).unwrap().is_none());
     }
 
     #[test]
