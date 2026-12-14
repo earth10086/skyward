@@ -46,6 +46,19 @@ oneshot = true
 user = "root"
 groups = ["root"]
 
+# The secure element: the installed system loads the NXP NFC and P61
+# drivers from its dlkm partitions and gives their nodes to the nfc
+# account in "on fs"; a recovery does neither. Xiaomi's eSE HAL needs
+# /dev/p73 to power the chip before it can serve OMAPI, which the NXP
+# weaver reaches through to open the credential-encrypted files of a
+# user. Load the phone's own stock modules and own the nodes before
+# Skyward starts any of the key HALs.
+[[service]]
+path = "/system/bin/skyward-ese-load.sh"
+oneshot = true
+user = "root"
+groups = ["root"]
+
 # The touchscreen: the patched stock modules bring the controller up on its
 # AP-side path, and Xiaomi's TouchReport turns its raw frames into the input
 # events the recovery reads. The loader runs once and hands the rest to a
