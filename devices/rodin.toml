@@ -29,6 +29,14 @@ sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
 # they depend on.
 load = []
 
+[partitions]
+# MItee's tee-supplicant keeps the secure world's files in
+# /mnt/vendor/persist/data. The installed system mounts the persist partition
+# in first-stage init and its tee-supplicant.rc makes the folders below it in
+# "on fs"; a recovery does neither. Mount it as the phone's own fstab says,
+# before any of the key programs starts.
+mounted = ["persist"]
+
 # The installed system's "on fs" action owns the TEE nodes for the HALs that
 # run as "system". A recovery never runs that action, so give the nodes their
 # owner before Skyward's key flow starts those HALs.
