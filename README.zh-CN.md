@@ -1,4 +1,3 @@
-![Skyward Recovery](assets/hero.jpg)
 
 # Skyward
 
@@ -7,28 +6,21 @@
 Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="首页">
-  <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
-  <img src="assets/time-zone.png" width="30%" alt="时区">
 </p>
 
 ## 功能
 
 ### 双系统
 
-![一台手机可以安装两个系统](slides/zh-CN/out/01-dual-boot.png)
 
-![切换系统只改写两个分区](slides/zh-CN/out/02-dual-boot-partitions.png)
 
 第二系统的安装包格式和启动过程见下文的[双系统的工作方式](#双系统的工作方式)。
 
 ### 解密
 
-![用锁屏图案或密码解密 data 分区](slides/zh-CN/out/03-decrypt.png)
 
 ### 安装
 
-![从三个来源安装四种安装包](slides/zh-CN/out/04-install.png)
 
 刷机包的安装脚本可以使用 `7za` 和 `zstd`，支持刷入 super 镜像使用 zstd 压缩的第三方 ROM；`unzip -p` 边解压边输出镜像。安装脚本还可以使用 `avbctl` 关闭验证启动的校验，使用 `resetprop` 读取和设置属性。
 
@@ -36,43 +28,33 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ### 在线更新
 
-![系统和 Skyward 都能在线更新](slides/zh-CN/out/05-updates.png)
 
 ### 备份和恢复
 
-![系统、应用、照片和 IMEI 都可以备份](slides/zh-CN/out/06-backup.png)
 
 ### 文件管理
 
-![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
 
 ### 终端
 
-![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)
 
 ### 连接电脑
 
-![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
 ### 清除数据
 
-![每一项都写明会清除哪些内容](slides/zh-CN/out/10-wipe.png)
 
 ### 替换原厂 recovery
 
-![系统发来的请求，Skyward 照常处理](slides/zh-CN/out/11-requests.png)
 
 ### 搜索
 
-![输入拼音首字母，就能找到功能](slides/zh-CN/out/12-search.png)
 
 ### 高级
 
-![系统出了问题，可以先在这里修复](slides/zh-CN/out/13-tools.png)
 
 ### 关于本机
 
-![电池剩余容量和充电循环都能查看](slides/zh-CN/out/14-specs.png)
 
 ### 其他功能
 
@@ -82,7 +64,6 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ### 没有系统时
 
-![super 中没有系统，也能装回一个系统](slides/zh-CN/out/15-no-system.png)
 
 ## 支持的机型
 
@@ -180,7 +161,7 @@ target/release/skyward-pack recovery \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
+  --font devices/rodin/MiSansVF-subset.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
   --out target/skyward-nezha.img

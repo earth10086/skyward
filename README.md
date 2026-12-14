@@ -1,4 +1,3 @@
-![Skyward Recovery](assets/hero.jpg)
 
 # Skyward
 
@@ -7,29 +6,22 @@ English | [简体中文](README.zh-CN.md)
 Skyward is a recovery written in Rust, from scratch.
 
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="Home">
-  <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
-  <img src="assets/time-zone.png" width="30%" alt="Time zone">
 </p>
 
 ## Features
 
 ### Dual boot
 
-![One phone holds two systems](slides/en/out/01-dual-boot.png)
 
-![A switch rewrites only two partitions](slides/en/out/02-dual-boot-partitions.png)
 
 How a second system is packaged and started is in
 [How dual boot works](#how-dual-boot-works).
 
 ### Decryption
 
-![Decrypt data with the screen lock](slides/en/out/03-decrypt.png)
 
 ### Installing
 
-![Four kinds of packages from three places](slides/en/out/04-install.png)
 
 Install scripts get `7za` and `zstd`, which ROMs with a super image compressed by
 zstd use to flash it, and an `unzip` whose `-p` streams the image as it reads it.
@@ -53,43 +45,33 @@ waits to be merged, super and the logical partitions in it are not flashed.
 
 ### Online updates
 
-![Update the system and Skyward online](slides/en/out/05-updates.png)
 
 ### Backup and restore
 
-![Back up the system, apps, photos and IMEI](slides/en/out/06-backup.png)
 
 ### File manager
 
-![Manage the phone's files in Skyward](slides/en/out/07-files.png)
 
 ### Terminal
 
-![Run a root shell right on the phone](slides/en/out/08-terminal.png)
 
 ### Connecting a computer
 
-![Move files and flash partitions over USB](slides/en/out/09-computer.png)
 
 ### Wiping data
 
-![Every choice says what it wipes](slides/en/out/10-wipe.png)
 
 ### Replacing the stock recovery
 
-![Skyward does what the system asks](slides/en/out/11-requests.png)
 
 ### Search
 
-![Type a few letters to find a feature](slides/en/out/12-search.png)
 
 ### Advanced
 
-![When something breaks, fix it here first](slides/en/out/13-tools.png)
 
 ### About phone
 
-![Check battery health and charge cycles](slides/en/out/14-specs.png)
 
 ### Other features
 
@@ -102,7 +84,6 @@ waits to be merged, super and the logical partitions in it are not flashed.
 
 ### Without a system
 
-![Skyward starts even without a system](slides/en/out/15-no-system.png)
 
 ## Supported devices
 
@@ -254,7 +235,7 @@ target/release/skyward-pack recovery \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
+  --font devices/rodin/MiSansVF-subset.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
   --out target/skyward-nezha.img

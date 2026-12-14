@@ -5,6 +5,9 @@ The resulting font is placed in devices/rodin/ so the rodin build can use a
 ~750 KB font instead of the ~20 MB full variable font, keeping vendor_boot
 under the 64 MiB partition limit.
 """
+# NOTE: the full MiSansVF.ttf was removed from this repository to keep it
+# small; the checked-in devices/rodin/MiSansVF-subset.ttf is the output of
+# this script.  Restore the upstream font temporarily to regenerate it.
 from pathlib import Path
 from fontTools.subset import Subsetter, Options
 from fontTools.ttLib import TTFont
