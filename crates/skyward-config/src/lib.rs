@@ -312,6 +312,10 @@ pub struct Device {
     /// so the key always lights it again.
     #[serde(default = "default_true")]
     pub sleep: bool,
+    /// Whether the reboot page offers Qualcomm's emergency download mode.
+    /// A device with no Qualcomm SoC has no such mode to offer.
+    #[serde(default = "default_true")]
+    pub edl: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -805,6 +809,14 @@ mod tests {
         assert!(DeviceConfig::parse(base).unwrap().device.sleep, "sleeping is the default");
         let awake = DeviceConfig::parse(&format!("{base}sleep = false\n")).unwrap();
         assert!(!awake.device.sleep);
+    }
+
+    #[test]
+    fn a_phone_without_qualcomm_leaves_emergency_download_out() {
+        let base = "[device]\ncodename = \"x\"\n";
+        assert!(DeviceConfig::parse(base).unwrap().device.edl, "emergency download is offered by default");
+        let mtk = DeviceConfig::parse(&format!("{base}edl = false\n")).unwrap();
+        assert!(!mtk.device.edl);
     }
 
     #[test]

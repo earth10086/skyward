@@ -1582,6 +1582,14 @@ impl App {
         self.corners = radius;
     }
 
+    /// A device with no Qualcomm emergency download mode does not offer it
+    /// on the reboot page. Called before the first frame is drawn, so the
+    /// page never has to be brought back after its list grew shorter.
+    pub fn without_edl(&mut self) {
+        self.state.targets = &NO_EDL_TARGETS;
+        self.state.reboot = 0;
+    }
+
     pub fn theme(&self) -> Theme {
         let w = self.pane_w();
         if self.state.dark {

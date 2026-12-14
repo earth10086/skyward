@@ -16,6 +16,10 @@ pub enum Target {
 
 pub const TARGETS: [Target; 6] = [Target::System, Target::Recovery, Target::Fastboot, Target::Bootloader, Target::Edl, Target::PowerOff];
 
+/// Where the reboot page sends a device with no Qualcomm emergency
+/// download mode, in the order it lists them.
+pub const NO_EDL_TARGETS: [Target; 5] = [Target::System, Target::Recovery, Target::Fastboot, Target::Bootloader, Target::PowerOff];
+
 /// The control the reboot page asks for a restart to `target` with.
 /// Emergency download has its own: nothing shows on the screen there, and
 /// the phone stays in it until it is forced to restart.
@@ -128,6 +132,24 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_device_without_qualcomm_offers_no_emergency_download() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Reboot, W, H, PPD);
+        app.without_edl();
+        assert_eq!(app.state.targets, &NO_EDL_TARGETS[..]);
+        let (picks, has_edl_confirm) = {
+            let hits = &app.frame(&f, &i).hits;
+            let picks: Vec<usize> = hits.iter().filter_map(|h| match h.action { Action::RebootTarget(k) => Some(k), _ => None }).collect();
+            let has = hits.iter().any(|h| h.action == Action::Confirm(Confirm::Edl));
+            (picks, has)
+        };
+        assert_eq!(picks, (0..NO_EDL_TARGETS.len()).collect::<Vec<_>>());
+        assert!(!has_edl_confirm);
+        tap(&mut app, &f, &i, Action::RebootTarget(NO_EDL_TARGETS.len() - 1));
+        assert_eq!(swipe(&mut app, &f, &i, Confirm::Reboot), vec![Effect::Reboot(Target::PowerOff)]);
     }
 
     #[test]

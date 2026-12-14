@@ -7,6 +7,9 @@ ab = true
 # the screen going off puts only the backlight out, and the power key always
 # lights it again.
 sleep = false
+# This is a MediaTek phone: Qualcomm's 9008 emergency download mode does
+# not exist on it, so the reboot page does not offer EDL.
+edl = false
 soc = { hans = "天玑8400-Ultra 移动平台", hant = "天璣8400-Ultra 行動平台", en = "Dimensity 8400-Ultra Mobile Platform" }
 os_version_prop = "ro.mi.os.version.incremental"
 
@@ -36,6 +39,19 @@ load = []
 # "on fs"; a recovery does neither. Mount it as the phone's own fstab says,
 # before any of the key programs starts.
 mounted = ["persist"]
+
+# The WiFi stack: the patched wlan driver powers Connsys in its probe and
+# creates wlan0; Skyward then starts the phone's own supplicant. conninfra
+# spends a hard-coded 60 seconds waiting for the BT/WF pre-calibration
+# callbacks that a recovery never registers, so this goes first among the
+# one-shot services and its loader starts the modules at once, in the
+# background: the wait then overlaps the key HALs and the UI instead of
+# coming after them.
+[[service]]
+path = "/system/bin/skyward-wifi-load.sh"
+oneshot = true
+user = "root"
+groups = ["root", "system", "wifi"]
 
 # The installed system's "on fs" action owns the TEE nodes for the HALs that
 # run as "system". A recovery never runs that action, so give the nodes their
@@ -68,14 +84,6 @@ path = "/system/bin/skyward-touch-load.sh"
 oneshot = true
 user = "root"
 groups = ["root", "input", "system"]
-
-# The WiFi stack: the patched wlan driver powers Connsys in its probe and
-# creates wlan0; Skyward then starts the phone's own supplicant.
-[[service]]
-path = "/system/bin/skyward-wifi-load.sh"
-oneshot = true
-user = "root"
-groups = ["root", "system", "wifi"]
 
 # The eSE nodes come from devtmpfs after their modules load, and ueventd can
 # still be settling when the loader above returns. This last one-shot service

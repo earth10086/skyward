@@ -106,7 +106,7 @@ impl App {
                 // What emergency download does stands above its control,
                 // which the page eases on to where the screen cannot hold
                 // both under the choices.
-                let which = reboot_confirm(TARGETS[i]);
+                let which = reboot_confirm(self.state.targets[i]);
                 if which == Confirm::Edl {
                     self.bring = Some((Action::Confirm(which), Some(now)));
                 }
@@ -851,7 +851,7 @@ impl App {
             // the page showed with it: a knob slid while the choice moved
             // between emergency download and the rest restarts nothing.
             Confirm::Reboot | Confirm::Edl => {
-                let target = TARGETS[self.state.reboot];
+                let target = self.state.targets[self.state.reboot];
                 if reboot_confirm(target) == which {
                     fx.push(Effect::Reboot(target));
                 }

@@ -3,7 +3,7 @@ use crate::app::{
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
     Menu, Missing, Part, Pick, Place, Region, Rows,
     Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, slider_place, starting,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, TIME_ZONES, UTC, WIPES, installs, listed, slider_place, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -162,16 +162,19 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
 /// The home page's large title.
 pub const HOME_TITLE: &str = "Skyward";
 
-/// Where the phone can restart to, and what is said under the name of one
-/// that wants it.
-const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
-    (texts::reboot::target::SYSTEM, None),
-    (texts::reboot::target::RECOVERY, None),
-    (same("Fastboot"), Some(texts::reboot::target::FASTBOOT_NOTE)),
-    (same("Bootloader"), None),
-    (same("EDL"), Some(texts::reboot::target::EDL_NOTE)),
-    (texts::reboot::target::POWER_OFF, None),
-];
+/// What the reboot page says of a target, and what stands under its name
+/// where it wants it. The targets the device offers are its own, so the
+/// words are looked up by target rather than by place in a fixed list.
+fn reboot_label(target: Target) -> (Text, Option<Text>) {
+    match target {
+        Target::System => (texts::reboot::target::SYSTEM, None),
+        Target::Recovery => (texts::reboot::target::RECOVERY, None),
+        Target::Fastboot => (same("Fastboot"), Some(texts::reboot::target::FASTBOOT_NOTE)),
+        Target::Bootloader => (same("Bootloader"), None),
+        Target::Edl => (same("EDL"), Some(texts::reboot::target::EDL_NOTE)),
+        Target::PowerOff => (texts::reboot::target::POWER_OFF, None),
+    }
+}
 
 /// A canvas for a page `h` tall in the colour `bg`, holding the rows `cx`
 /// asks to be drawn.
@@ -317,7 +320,7 @@ pub fn home_with_active(cx: &Ctx, active: Option<Screen>) -> Frame {
     ], tools_active);
     out.extend(hits(&tools.rows, &tool_screens.map(Action::Open)));
     y = tools.bottom + t.m.card_gap;
-    let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
+    let target = l.pick(reboot_label(cx.state.targets[cx.state.reboot]).0);
     let system_screens = [Screen::Wipe, Screen::Advanced, Screen::Settings, Screen::Reboot];
     let system_active = active.and_then(|a| system_screens.iter().position(|&s| s == a));
     let system = widgets::list_active(&mut c, t, f, y, &[
@@ -822,10 +825,11 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = t.m.content_top;
     let mut y = widgets::section_first(&mut c, t, f, top, l.pick(texts::reboot::TO));
-    let rows: Vec<Row> = REBOOT_TARGETS
+    let rows: Vec<Row> = s.targets
         .iter()
         .enumerate()
-        .map(|(k, &(title, sub))| {
+        .map(|(k, &target)| {
+            let (title, sub) = reboot_label(target);
             let r = Row::new(l.pick(title)).trail(Trail::Check(s.reboot == k));
             match sub {
                 Some(text) => r.subtitle(l.pick(text)),
@@ -834,7 +838,7 @@ pub fn reboot(cx: &Ctx) -> Frame {
         })
         .collect();
     let targets = widgets::list(&mut c, t, f, y, &rows);
-    let picks: Vec<Action> = (0..TARGETS.len()).map(Action::RebootTarget).collect();
+    let picks: Vec<Action> = (0..s.targets.len()).map(Action::RebootTarget).collect();
     out.extend(hits(&targets.rows, &picks));
     y = targets.bottom;
     if let Some(slot) = cx.info.slot {
@@ -849,7 +853,7 @@ pub fn reboot(cx: &Ctx) -> Frame {
         out.extend(hits(&slots.rows, &[Action::Open(Screen::Slot)]));
         y = slots.bottom;
     }
-    let which = crate::app::reboot_confirm(TARGETS[s.reboot]);
+    let which = crate::app::reboot_confirm(s.targets[s.reboot]);
     if which == Confirm::Edl {
         use texts::reboot::edl;
         let points = [l.pick(edl::SCREEN), l.pick(edl::COMPUTER), l.pick(edl::LEAVE)];

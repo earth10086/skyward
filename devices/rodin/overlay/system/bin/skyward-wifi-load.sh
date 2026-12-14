@@ -1,10 +1,11 @@
 #!/system/bin/sh
 # Load the WiFi stack in the order the stock system loads it, then the
 # patched wlan driver whose probe path powers Connsys and creates wlan0.
-# The driver's first probe can spend a minute retrying its firmware
-# download, so the loading runs on its own and the screen comes up first.
+# conninfra's pre-calibration step waits a hard-coded 60 seconds for the
+# BT/WF callbacks a recovery never registers; starting the modules as soon
+# as the phone's one-shot services run lets that wait overlap the key HALs
+# and the UI. A delay here only delays wlan0 by the same amount.
 (
-    sleep 8
     insmod /system_dlkm/lib/modules/rfkill.ko
     insmod /vendor/lib/modules/cfg80211.ko
     modprobe -d /vendor/lib/modules mtk-swpm 2>/dev/null
