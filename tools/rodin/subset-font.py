@@ -2,7 +2,7 @@
 """Subset the upstream MiSansVF.ttf to the characters Skyward's UI uses.
 
 The full variable font is ~19 MB and cannot be packed into rodin's 64 MiB
-vendor_boot partition; the subset is ~3.5 MB.  The subset is generated at
+vendor_boot partition; the subset is ~790 KB.  The subset is generated at
 build time from resources/fonts/MiSansVF.ttf, which is byte-identical to
 kirklin/skyward's resources/fonts/MiSansVF.ttf, and is never checked in.
 
@@ -37,7 +37,10 @@ def subset(font_path: Path, locales_dir: Path, out_path: Path) -> None:
     options.notdef_outline = True
     options.recommended_glyphs = True
     options.recalc_bounds = True
-    options.recalc_timestamp = True
+    # Keep the build reproducible: fontTools otherwise stamps head.modified
+    # with the current time, which changes the font and therefore the whole
+    # recovery cpio on every run.
+    options.recalc_timestamp = False
     options.prune_unicode_ranges = True
     options.desubroutinize = True
     options.hinting = False  # Drop hinting to save space.
@@ -54,6 +57,10 @@ def subset(font_path: Path, locales_dir: Path, out_path: Path) -> None:
         print("Variable font axes preserved:", [a.axisTag for a in font['fvar'].axes])
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    head = font['head']
+    head.created = 0
+    head.modified = 0
+    font.recalcTimestamp = False
     font.save(out_path)
     print(f"Saved subset font: {out_path} ({out_path.stat().st_size} bytes)")
 

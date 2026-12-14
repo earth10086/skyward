@@ -64,7 +64,7 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r29
 cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward --target-dir target/conservative
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/conservative-init
 # The full upstream font (resources/fonts/MiSansVF.ttf) is ~19 MB and does
-# not fit in the 64 MiB partition; generate the ~3.5 MB subset at build time.
+# not fit in the 64 MiB partition; generate the ~790 KB subset at build time.
 python3 tools/rodin/subset-font.py --out /tmp/MiSansVF-subset.ttf
 python3 tools/rodin/repack.py \
   --base devices/rodin/vendor_boot.img \
@@ -73,7 +73,7 @@ python3 tools/rodin/repack.py \
   --config devices/rodin.toml --overlay devices/rodin/overlay \
   --font /tmp/MiSansVF-subset.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out out/skyward-rodin-conservative-vendor_boot.img
+  --out out/skyward-rodin-upstream-font-vendor_boot.img
 ```
 
 The GitHub workflows `.github/workflows/build.yml` and
