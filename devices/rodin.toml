@@ -77,6 +77,16 @@ oneshot = true
 user = "root"
 groups = ["root", "system", "wifi"]
 
+# The eSE nodes come from devtmpfs after their modules load, and ueventd can
+# still be settling when the loader above returns. This last one-shot service
+# repeats the installed system's "on fs" ownership immediately before
+# Skyward starts the key HALs, so the HAL never sees /dev/p73 as 0600 root.
+[[service]]
+path = "/system/bin/skyward-ese-nodes.sh"
+oneshot = true
+user = "root"
+groups = ["root"]
+
 [wlan]
 modules = []
 interface = "wlan0"

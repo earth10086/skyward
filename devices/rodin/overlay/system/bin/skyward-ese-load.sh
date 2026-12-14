@@ -16,6 +16,14 @@
 # HALs after every one-shot service has run.
 loaded() { grep -q "^$1 " /proc/modules 2>/dev/null; }
 
+own_nodes() {
+    for node in /dev/p73 /dev/nq-nci; do
+        [ -e "$node" ] || continue
+        chmod 0660 "$node" 2>/dev/null || true
+        chown nfc:nfc "$node" 2>/dev/null || chown system:system "$node" 2>/dev/null || true
+    done
+}
+
 # The NFC core needs rfkill, which this recovery loads later with the
 # WLAN stack; the SPI master and I2C bus drivers come from
 # modules.load.recovery and are already up when this runs.
@@ -32,8 +40,15 @@ if ! loaded p73; then
     insmod /vendor_dlkm/lib/modules/p73.ko 2>/dev/null || true
 fi
 
-for node in /dev/p73 /dev/nq-nci; do
-    [ -e "$node" ] || continue
-    chmod 0660 "$node" 2>/dev/null || true
-    chown nfc:nfc "$node" 2>/dev/null || chown system:system "$node" 2>/dev/null || true
+# devtmpfs creates the P61's misc node asynchronously: insmod can return
+# before /dev/p73 exists, and ueventd may still be handling the event after
+# it does. Apply the installed system's "on fs" ownership repeatedly across
+# that window, and once more at the end. Skyward's key HALs run as system,
+# in the nfc group, and cannot open a node left at 0600 root:root.
+i=0
+while [ "$i" -lt 15 ]; do
+    own_nodes
+    sleep 0.1
+    i=$((i + 1))
 done
+own_nodes
