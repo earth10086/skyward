@@ -1,205 +1,246 @@
-name: Build
+name: Build rodin vendor_boot
 
-# Every push is linted and tested, and the recovery is built for every
-# device in devices/, each image zipped. A tag starting with v publishes
-# those zips as a release, each shown as the phone it is for. Run by hand,
-# it can build for one device alone.
+# Build and publish the Skyward recovery vendor_boot for the one device this
+# fork supports: rodin (Redmi Turbo 4, HyperOS4).  The stock devices/*.toml
+# for every other phone are upstream material and are never built or shipped.
+#
+# A tag or a manual run publishes a release.  A plain push only produces the
+# artifact, so CI does not create a release on every commit.  The same
+# workflow is reusable (workflow_call) by build-rodin-kernel-modules.yml: that
+# caller hands over freshly built, kernel-matched .ko files as an artifact and
+# the kernel release they were built from, which goes into the release notes.
+
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
+    tags: ["v*", "rodin-*"]
   workflow_dispatch:
     inputs:
-      device:
-        description: The codename of the one device to build for; every device when empty
+      publish:
+        description: Publish a GitHub release with the built image
+        type: boolean
+        required: false
+        default: true
+      kernel-tag:
+        description: Xiaomi_Rodin_Kernel_Enhance release the modules were built for
+        type: string
+        required: false
+        default: ""
+      kernel-version:
+        description: Linux version of that kernel release (e.g. 6.6.164)
+        type: string
+        required: false
+        default: ""
+      kernel-release-url:
+        description: URL of that kernel release, for the release notes
+        type: string
+        required: false
+        default: ""
+      modules-artifact:
+        description: Name of an artifact holding kernel-matched .ko files
+        type: string
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: false
+        default: true
+      kernel-tag:
+        type: string
+        required: false
+        default: ""
+      kernel-version:
+        type: string
+        required: false
+        default: ""
+      kernel-release-url:
+        type: string
+        required: false
+        default: ""
+      modules-artifact:
+        type: string
         required: false
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.kernel-tag }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CARGO_TERM_COLOR: always
+  PARTITION_SIZE: 67108864
 
 jobs:
-  # A release goes by its tag to whoever downloads it, and a build by the
-  # version built into it, which is what it holds against the newest
-  # release's tag when it looks for an update: a tag naming another
-  # version than the one built would have every phone find an update in
-  # the very build it runs. Such a tag publishes nothing.
-  tag:
-    name: Check that the tag names the version built
-    if: github.ref_type == 'tag'
+  build:
+    name: Build the rodin vendor_boot
     runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.pack.outputs.name }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Hold the tag against the workspace's version
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      # A caller that just compiled modules for a newer kernel hands them over
+      # as an artifact of the same run.  Install them over the matching files
+      # in the overlay and into a platform fragment overlay before packing.
+      - name: Fetch the kernel-matched modules
+        if: inputs.modules-artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.modules-artifact }}
+          path: .rodin-modules
+      - name: Install the kernel-matched modules
+        if: inputs.modules-artifact != ''
+        env:
+          KERNEL_VERSION: ${{ inputs.kernel-version }}
         run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::the tag is $GITHUB_REF_NAME, and the workspace builds version $version"
-            exit 1
-          fi
+          set -euo pipefail
+          python3 tools/rodin/install-modules.py \
+            --source .rodin-modules \
+            --overlay devices/rodin/overlay \
+            --platform-dir "devices/rodin/platform-modules/${KERNEL_VERSION}-latest/lib/modules"
 
-  check:
-    name: Lint and test
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - name: Lint what runs on the computer
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --locked --workspace
-      - name: Lint what runs on the phone
-        run: cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
+      - name: Lint and test
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
 
-  tools:
-    name: Build the recovery service and the packer
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
+
       # It runs as a second system's first program, before any library is
       # there to load.
       - name: Build the second system's first program, static
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
-      - name: Build the packer
-        run: cargo build --locked --release -p skyward-pack
-      - name: Gather them
-        run: |
-          mkdir tools
-          cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
-          cp target/system-init/aarch64-linux-android/release/system-init tools/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tools
-          path: tools/
-          if-no-files-found: error
-          retention-days: 1
 
-  devices:
-    name: List the devices
-    runs-on: ubuntu-24.04
-    outputs:
-      devices: ${{ steps.list.outputs.devices }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env:
-          DEVICE: ${{ inputs.device }}
-        run: |
-          if [ -n "$DEVICE" ]; then
-            test -f "devices/$DEVICE.toml"
-            echo "devices=$(jq -nc --arg device "$DEVICE" '[$device]')" >> "$GITHUB_OUTPUT"
-          else
-            echo "devices=$(basename -s .toml devices/*.toml | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Install the packer's Python dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-lz4
 
-  recovery:
-    name: Recovery for ${{ matrix.device }}
-    needs: [tools, devices]
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ${{ fromJSON(needs.devices.outputs.devices) }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: tools
-          path: tools
-      - name: Make the tools runnable
-        run: chmod +x tools/skyward tools/skyward-pack
-      - name: Read the stock build the recovery is made on
-        id: stock
-        run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
-      - name: Restore the stock recovery
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: stock/recovery.img
-          key: stock-recovery-${{ steps.stock.outputs.recovery }}
-      # Only what the recovery partition takes is read of the package,
-      # which is several gigabytes in all.
-      - name: Take the recovery partition out of the stock package
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" --out stock/recovery.img
-      - name: Check the stock recovery
-        env:
-          RECOVERY: ${{ steps.stock.outputs.recovery }}
-        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
-      - name: Pack the recovery
+      - name: Pack the vendor_boot
         id: pack
         env:
-          DEVICE: ${{ matrix.device }}
-          STOCK: ${{ steps.stock.outputs.version }}
+          KERNEL_VERSION: ${{ inputs.kernel-version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
-          name="skyward-$version-$DEVICE-$STOCK"
-          mkdir out
-          tools/skyward-pack recovery --stock stock/recovery.img --binary tools/skyward --system-init tools/system-init \
-            --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
-            --mono-license resources/fonts/KirkMono-OFL.txt --out "out/$name.img"
+          set -euo pipefail
+          suffix=""
+          [ -z "$KERNEL_VERSION" ] || suffix="-$KERNEL_VERSION"
+          name="skyward-rodin${suffix}-${GITHUB_SHA::7}-vendor_boot"
+          mkdir -p out
+          args=(
+            --base devices/rodin/vendor_boot.img
+            --binary target/aarch64-linux-android/release/skyward
+            --system-init target/system-init/aarch64-linux-android/release/system-init
+            --config devices/rodin.toml
+            --overlay devices/rodin/overlay
+            --font devices/rodin/MiSansVF-subset.ttf
+            --mono resources/fonts/KirkMono-Regular.ttf
+            --mono-license resources/fonts/KirkMono-OFL.txt
+            --out "out/$name.img"
+          )
+          # The platform fragment is only rebuilt when kernel-matched modules
+          # were supplied; the ordinary build keeps the stock platform
+          # ramdisk bit-for-bit, as the verified local image does.
+          platform="devices/rodin/platform-modules/${KERNEL_VERSION}-latest"
+          if [ -n "$KERNEL_VERSION" ] && [ -d "$platform" ]; then
+            args+=(--platform-overlay "$platform")
+          fi
+          python3 tools/rodin/repack.py "${args[@]}"
+          size=$(stat -c%s "out/$name.img")
+          [ "$size" -le "$PARTITION_SIZE" ] || { echo "::error::image is $size bytes"; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+
       # The image is the whole partition, flashed as it is, and most of it
       # is the room the recovery leaves empty; it is handed out zipped.
-      - name: Zip the image
+      - name: Zip the image and sum it
         working-directory: out
         env:
           NAME: ${{ steps.pack.outputs.name }}
-        run: zip -9 "$NAME.zip" "$NAME.img"
-      # The artifact takes the zip's name.
-      - uses: actions/upload-artifact@v7
+        run: |
+          set -euo pipefail
+          zip -9 "$NAME.zip" "$NAME.img"
+          sha256sum -- "$NAME.zip" > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
         with:
-          path: out/${{ steps.pack.outputs.name }}.zip
-          archive: false
+          name: ${{ steps.pack.outputs.name }}
+          path: |
+            out/${{ steps.pack.outputs.name }}.zip
+            out/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag'
-    needs: [tag, check, recovery]
+    if: github.ref_type == 'tag' || (github.event_name != 'push' && inputs.publish != false)
+    needs: build
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
-      # The devices' configurations say which phone each zip is for.
-      - uses: actions/checkout@v7
-      # Each artifact is a zip, which the download keeps whole under its
-      # name, as it is handed out.
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
         with:
-          pattern: skyward-*
+          name: ${{ needs.build.outputs.name }}
           path: images
           merge-multiple: true
-          skip-decompress: true
-      - name: Sum the zips
-        working-directory: images
-        run: sha256sum -- *.zip > SHA256SUMS
-      # Each zip shows on the release as the phone it is for, its model and
-      # then its codename, which is how people look for theirs; a device
-      # whose zip is missing stops the release.
+          if-no-files-found: error
+
+      - name: Write the release notes
+        env:
+          KERNEL_TAG: ${{ inputs.kernel-tag }}
+          KERNEL_VERSION: ${{ inputs.kernel-version }}
+          KERNEL_URL: ${{ inputs.kernel-release-url }}
+          IMAGE: ${{ needs.build.outputs.name }}.img
+        run: |
+          set -euo pipefail
+          {
+            echo "## Skyward recovery for Redmi Turbo 4 (rodin)"
+            echo
+            if [ -n "$KERNEL_TAG" ]; then
+              echo "适配内核：**Xiaomi_Rodin_Kernel_Enhance $KERNEL_TAG (Linux $KERNEL_VERSION)**"
+              echo
+              echo "- 内核 Release：$KERNEL_URL"
+              echo "- 已用该内核源码编译并替换匹配的 .ko 模块，重新打包 vendor_boot"
+            else
+              echo "适配内核：**官方 HyperOS4 内核 (Linux 6.6.118)**"
+              echo
+              echo "- 基于官方 vendor_boot 打包，platform ramdisk、DTB、cmdline、bootconfig 保持原样"
+            fi
+            echo
+            echo "### 刷入"
+            echo '```'
+            echo 'fastboot getvar current-slot'
+            echo 'fastboot flash vendor_boot_<a|b>' "$IMAGE"
+            echo 'fastboot reboot recovery'
+            echo '```'
+            echo
+            echo "zip 内为带 AVB hash footer 的完整 64 MiB vendor_boot 分区镜像；SHA256SUMS 为压缩包校验值。"
+          } > RELEASE_NOTES.md
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          KERNEL_VERSION: ${{ inputs.kernel-version }}
         run: |
-          zips=()
-          for config in devices/*.toml; do
-            device=$(basename "$config" .toml)
-            model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
-            zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
-            zips+=("$zip#$model ($device)")
-          done
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS
+          set -euo pipefail
+          ts=$(date -u +%Y%m%d-%H%M%S)
+          if [ -n "$KERNEL_VERSION" ]; then
+            tag="rodin-$KERNEL_VERSION-$ts"
+            title="rodin $KERNEL_VERSION - $ts"
+          else
+            tag="rodin-$ts"
+            title="rodin - $ts"
+          fi
+          gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md \
+            --target "$GITHUB_SHA" \
+            images/*.zip images/SHA256SUMS

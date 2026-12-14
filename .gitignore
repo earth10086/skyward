@@ -16,3 +16,6 @@ TODO.md
 *.draft.md
 notes/
 out/
+# Module artifact downloaded by the kernel-tracking workflow.
+.rodin-modules/
+__pycache__/

@@ -1,0 +1,3 @@
+# Last Xiaomi_Rodin_Kernel_Enhance release built and published.
+# Managed by .github/workflows/build-rodin-kernel-modules.yml
+unknown

@@ -9,3 +9,9 @@ devices/rodin.toml text eol=lf
 # Kernel modules are ELF binaries; never let Git's autocrlf guess convert
 # any CRLF-looking byte pair inside them.
 devices/rodin/overlay/**/*.ko binary
+# Workflows, build scripts and the kernel-module patches are parsed or run on
+# Linux runners; a CRLF shebang or patch context line breaks both.
+.github/**/*.yml text eol=lf
+tools/rodin/*.py text eol=lf
+tools/rodin/*.sh text eol=lf
+devices/rodin/patches/**/*.patch text eol=lf
