@@ -9,6 +9,7 @@ use crate::script::{Program, Socket};
 use anyhow::{bail, ensure, Context, Result};
 use skyward_config::Service;
 use std::path::Path;
+use std::process::Command;
 
 /// The key service, and the packages whose services it serves besides: it
 /// is one program behind them all.
@@ -65,9 +66,13 @@ const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" }
 /// recovery has to load one: Thales' and NXP's go through Android's secure
 /// element service, and Goodix's, whose program is named after no maker,
 /// through Goodix's own.
-const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
+const WEAVERS: [(&str, Through, Option<Driver>); 4] = [
     (".thales", Through::ElementService, None),
     (".nxp-qti", Through::ElementService, Some(NXP_CONTROLLER)),
+    // rodin's NXP weaver reaches its embedded secure element through
+    // Android's secure element service; it has no nxp-nci NFC module or
+    // /dev/nq-nci node in the recovery, so no driver is loaded for it.
+    (".nxp", Through::ElementService, None),
     ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
 ];
 
@@ -78,6 +83,10 @@ const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
 const LISTENERS: &str = "qseecomd";
 const LISTENERS_READY: &str = "vendor.sys.listeners.registered";
 const OPENERS: [&str; 2] = ["ssgtzd", "hlosminkdaemon"];
+
+/// MediaTek's trusted execution environment supplicant, which some phones
+/// (e.g. rodin) use instead of Qualcomm's listeners/openers.
+const TEE_SUPPLICANT: &str = "tee-supplicant";
 
 /// The directory for hardware services of the older kind, by the name init
 /// knows it under, and the property it sets once it takes calls.
@@ -95,6 +104,7 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 const VENDOR_LIBRARIES: [&str; 3] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
 const ODM_LIBRARIES: [&str; 4] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
 const SYSTEM_LIBRARIES: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
+const SKYWARD_LIBRARIES: [&str; 4] = ["/skyward/lib64", "/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
 
 /// The installed system's folders, where a program on the vendor or the
 /// odm partition finds the few libraries it asks for that none of its own
@@ -113,6 +123,7 @@ pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
     let (own, shared): (&[&str], &[&str]) = match path.split('/').nth(1) {
         Some("vendor") => (&VENDOR_LIBRARIES, &SHARED_LIBRARIES),
         Some("odm") => (&ODM_LIBRARIES, &SHARED_LIBRARIES),
+        Some("skyward") => (&SKYWARD_LIBRARIES, &SHARED_LIBRARIES),
         _ => (&SYSTEM_LIBRARIES, &[]),
     };
     let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
@@ -170,6 +181,16 @@ enum Ready {
 pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
     let mut out = Vec::new();
     let start = |out: &mut Vec<Step>, started: Started| out.push(Step::Start(Box::new(started)));
+
+    // Some phones (e.g. rodin) keep TAs in the recovery ramdisk under
+    // /skyward so they survive the vendor partition being mounted over
+    // /vendor later. Bind them over the vendor path the supplicant searches.
+    if Path::new("/skyward/mitee/ta").is_dir() && Path::new("/vendor/mitee/ta").is_dir() {
+        let _ = Command::new("/system/bin/mount")
+            .args(["--bind", "/skyward/mitee/ta", "/vendor/mitee/ta"])
+            .status()
+            .map_err(|e| eprintln!("could not bind TA folder: {e}"));
+    }
     if let Some(listeners) = named(phone, LISTENERS)? {
         start(&mut out, started(phone, listeners, Ready::Property(LISTENERS_READY), Vec::new()));
     }
@@ -177,6 +198,13 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
         if let Some(program) = named(phone, opener)? {
             start(&mut out, started(phone, program, Ready::Nothing, Vec::new()));
         }
+    }
+
+    if let Some(tee) = named(phone, TEE_SUPPLICANT)? {
+        start(&mut out, started(phone, tee, Ready::Nothing, Vec::new()));
+        // Give tee-supplicant a moment to bring the TEE up before keymint
+        // asks it for keys. It is short; keymint still waits for the service.
+        std::thread::sleep(std::time::Duration::from_millis(500));
     }
 
     ensure!(described(phone, Kind::Aidl, KEYS).is_some(), "the phone describes no {KEYS}");

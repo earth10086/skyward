@@ -44,7 +44,7 @@ const WIFI: u32 = 1010;
 
 /// How long the driver may take to make its interface, the chip's firmware
 /// loading meanwhile.
-const INTERFACE_WAIT: Duration = Duration::from_secs(20);
+const INTERFACE_WAIT: Duration = Duration::from_secs(120);
 
 /// How often the interface is looked for, and asked to be taken up.
 const INTERFACE_POLL: Duration = Duration::from_millis(100);
