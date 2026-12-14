@@ -14,5 +14,4 @@ devices/rodin/overlay/**/*.ko binary
 # Linux runners; a CRLF shebang or patch context line breaks both.
 .github/**/*.yml text eol=lf
 tools/rodin/*.py text eol=lf
-tools/rodin/*.sh text eol=lf
 devices/rodin/patches/**/*.patch text eol=lf

@@ -74,10 +74,10 @@ python3 tools/rodin/repack.py \
   --out out/skyward-rodin-conservative-vendor_boot.img
 ```
 
-`tools/rodin/build-rodin.sh` wraps the same steps. The GitHub workflows
-`.github/workflows/build.yml` and `build-rodin-kernel-modules.yml` do the
-same in CI and publish a release; the latter tracks new
-`Xiaomi_Rodin_Kernel_Enhance` releases and rebuilds matching kernel modules.
+The GitHub workflows `.github/workflows/build.yml` and
+`build-rodin-kernel-modules.yml` run the same steps in CI and publish a
+release; the latter tracks new `Xiaomi_Rodin_Kernel_Enhance` releases and
+rebuilds matching kernel modules.
 
 ## Flash
 
