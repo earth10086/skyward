@@ -15,3 +15,7 @@ devices/rodin/overlay/**/*.ko binary
 .github/**/*.yml text eol=lf
 tools/rodin/*.py text eol=lf
 devices/rodin/patches/**/*.patch text eol=lf
+# The fonts come from kirklin/skyward's resources/fonts verbatim; keep the
+# license text LF and never let autocrlf touch the TTF binaries.
+resources/fonts/*.ttf binary
+resources/fonts/*.txt text eol=lf
