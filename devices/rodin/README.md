@@ -69,13 +69,18 @@ same-version stock `vendor_boot.img` to roll back:
 fastboot flash vendor_boot_<a|b> stock_vendor_boot.img
 ```
 
+## Touch and WLAN
+
+The touch/WLAN `.ko` files in `overlay/skyward/` are byte-identical to the
+ones at fork commit `e1bac13`, which was confirmed working on the phone with
+all kernels. They are loaded by `skyward-touch-load.sh` (from the recovery
+init script) and `skyward-wifi-load.sh` plus the `[wlan]` service in
+`rodin.toml` / `skyward-wpa.sh`. These files were never changed after
+`e1bac13`; only the loading configuration was restored to enable them.
+
 ## Known limits of the conservative build
 
-- The stock ramdisk's TEE modules are built for the stock `6.6.118` kernel.
-  The phone currently runs a third-party `6.6.164` kernel, so `/data`
-  decryption will likely **not** work, and Wi-Fi is disabled in the config.
-  These are trade-offs for never breaking normal boot. They can be addressed
-  in a follow-up build once the conservative image is confirmed safe.
-- The bundled touch/WLAN `.ko` files are from stock firmware (`6.6.118` /
-  `6.6.77`); they will not load on the `6.6.164` kernel. Display should still
-  work; touch may not.
+- The platform fragment's TEE modules are the stock `6.6.118` ones. The
+  TEE/keymint init service from the aggressive port is intentionally **not**
+  included (it is the bootloop-prone part), so `/data` decryption is likely
+  **not** available. This is the trade-off for never breaking normal boot.
