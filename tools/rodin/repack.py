@@ -290,6 +290,24 @@ def build_vendor_boot(
     return bytes(out)
 
 
+# Files the kernel's #! handler, Android init and their parsers read as text.
+# Git on Windows (core.autocrlf) checks these out as CRLF, and a CRLF shebang
+# makes the kernel look for "/system/bin/sh\r", which fails with ENOENT.  A
+# single failing start of a Skyward service aborts bring_up() before the key
+# service is started, so text must always go into the ramdisk with LF endings.
+TEXT_SUFFIXES = (
+    ".sh", ".rc", ".toml", ".ini", ".json", ".txt", ".prop", ".xml",
+    ".cfg", ".conf", ".fstab",
+)
+
+
+def normalize_text(name: str, data: bytes) -> bytes:
+    """Give text files LF endings; leave binaries (ELF, .ko, fonts) untouched."""
+    if name.endswith(TEXT_SUFFIXES):
+        return data.replace(b"\r\n", b"\n")
+    return data
+
+
 def apply_overlay(entries: list[CpioEntry], overlay_dir: Path, executable_prefixes: tuple[str, ...] = ()):
     """Apply files from overlay_dir onto the given cpio entries in place."""
     for root, _, files in os.walk(overlay_dir):
@@ -297,7 +315,7 @@ def apply_overlay(entries: list[CpioEntry], overlay_dir: Path, executable_prefix
             src = Path(root) / fname
             rel = src.relative_to(overlay_dir).as_posix()
             mode = 0o100755 if rel.startswith(executable_prefixes) else 0o100644
-            replace_or_add_in(entries, rel, mode, src.read_bytes())
+            replace_or_add_in(entries, rel, mode, normalize_text(rel, src.read_bytes()))
 
 
 def replace_or_add_in(entries: list[CpioEntry], name: str, mode: int, data: bytes):
@@ -379,7 +397,7 @@ def main():
 
     # Inject Skyward and its configuration.
     replace_or_add_in(entries, "system/bin/recovery", 0o100755, args.binary.read_bytes())
-    replace_or_add_in(entries, "skyward/device.toml", 0o100644, args.config.read_bytes())
+    replace_or_add_in(entries, "skyward/device.toml", 0o100644, normalize_text("device.toml", args.config.read_bytes()))
     replace_or_add_in(entries, "skyward/system-init", 0o100755, args.system_init.read_bytes())
     replace_or_add_in(entries, "skyward/MiSansVF.ttf", 0o100644, args.font.read_bytes())
     replace_or_add_in(entries, "skyward/KirkMono-Regular.ttf", 0o100644, args.mono.read_bytes())
@@ -397,7 +415,7 @@ def main():
                 src = Path(root) / fname
                 rel = src.relative_to(args.overlay).as_posix()
                 mode = 0o100755 if rel.startswith(("system/bin/", "skyward/bin/")) else 0o100644
-                replace_or_add_in(entries, rel, mode, src.read_bytes())
+                replace_or_add_in(entries, rel, mode, normalize_text(rel, src.read_bytes()))
 
     # Update prop.default like skyward-pack recovery does.
     prop_default = next((e for e in entries if e.name == "prop.default"), None)

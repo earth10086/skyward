@@ -1,0 +1,8 @@
+# The recovery ramdisk's scripts and init files are executed by the Linux
+# kernel's #! handler and by Android init; CRLF breaks both. Keep rodin's
+# text assets LF on checkout even when core.autocrlf is set on Windows.
+devices/rodin/overlay/**/*.sh text eol=lf
+devices/rodin/overlay/**/*.rc text eol=lf
+devices/rodin/overlay/**/*.ini text eol=lf
+devices/rodin/overlay/**/*.json text eol=lf
+devices/rodin.toml text eol=lf
