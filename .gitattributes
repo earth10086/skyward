@@ -6,6 +6,7 @@ devices/rodin/overlay/**/*.rc text eol=lf
 devices/rodin/overlay/**/*.ini text eol=lf
 devices/rodin/overlay/**/*.json text eol=lf
 devices/rodin.toml text eol=lf
+devices/rodin/*.md text eol=lf
 # Kernel modules are ELF binaries; never let Git's autocrlf guess convert
 # any CRLF-looking byte pair inside them.
 devices/rodin/overlay/**/*.ko binary
