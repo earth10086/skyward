@@ -327,7 +327,12 @@ fn weaver(phone: &Phone) -> Result<Vec<Step>> {
 /// `name` itself or the one the program's own description tells of beside
 /// it.
 fn element(phone: &Phone, name: &str) -> Result<Started> {
-    let program = behind(phone, "a secure element's service", name, |file| file.contains("secure_element"))?;
+    // `name` is a service of the newer kind, whose name has no @version in
+    // it. A program named with @version is of the older kind and registers
+    // only services of that kind, so it cannot be the one behind `name`.
+    // Some phones (e.g. rodin) run both an older secure_element program and
+    // a newer one; without this the older makes the choice ambiguous.
+    let program = behind(phone, "a secure element's service", name, |file| file.contains("secure_element") && !file.contains('@'))?;
     let told = described(phone, Kind::Aidl, name).expect("the service was found among those described");
     let of_an_element = |d: &Described| (d.package.as_str(), d.interface.as_str()) == ELEMENT;
     let own = match of_an_element(&told.described) {

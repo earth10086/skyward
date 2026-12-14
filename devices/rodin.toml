@@ -29,6 +29,15 @@ sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
 # they depend on.
 load = []
 
+# The installed system's "on fs" action owns the TEE nodes for the HALs that
+# run as "system". A recovery never runs that action, so give the nodes their
+# owner before Skyward's key flow starts those HALs.
+[[service]]
+path = "/system/bin/skyward-tee-nodes.sh"
+oneshot = true
+user = "root"
+groups = ["root"]
+
 # The touchscreen: the patched stock modules bring the controller up on its
 # AP-side path, and Xiaomi's TouchReport turns its raw frames into the input
 # events the recovery reads. The loader runs once and hands the rest to a
