@@ -306,6 +306,12 @@ pub struct Device {
     /// System property that carries the vendor OS version.
     #[serde(default = "default_os_version_prop")]
     pub os_version_prop: String,
+    /// Whether the recovery may turn the display off and let the kernel
+    /// suspend once its screen is dark. A phone whose power key cannot wake
+    /// it from s2idle keeps the panel's CRTC on and only its backlight out,
+    /// so the key always lights it again.
+    #[serde(default = "default_true")]
+    pub sleep: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -791,6 +797,14 @@ mod tests {
         assert_eq!(cfg.backup.efs, ["modemst1", "modemst2", "fsg", "fsc", "persist"]);
         assert!(cfg.backup.data_skipped.contains(&"vendor/goodix".to_string()));
         assert!(cfg.wipe.logs.contains(&"/data/vendor/bsplog".to_string()));
+    }
+
+    #[test]
+    fn a_phone_whose_key_cannot_wake_it_keeps_the_display_from_sleeping() {
+        let base = "[device]\ncodename = \"x\"\n";
+        assert!(DeviceConfig::parse(base).unwrap().device.sleep, "sleeping is the default");
+        let awake = DeviceConfig::parse(&format!("{base}sleep = false\n")).unwrap();
+        assert!(!awake.device.sleep);
     }
 
     #[test]

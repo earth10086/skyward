@@ -1335,6 +1335,10 @@ struct Pages<'a> {
     /// Whether the panel's frame memory has been blacked out for an off
     /// panel; cleared once a real frame is shown again.
     blanked: bool,
+    /// Whether the configuration lets the display turn off and the kernel
+    /// suspend. Where its power key cannot wake the phone from s2idle, the
+    /// screen going off puts only the backlight out.
+    sleep: bool,
     /// When the panel gone dark began to rest.
     rested_at: Option<Instant>,
     /// Started for fastboot, the port goes to the phone's own fastbootd. The
@@ -1641,6 +1645,7 @@ impl<'a> Pages<'a> {
             read_at,
             asked: None,
             blanked: false,
+            sleep: cfg.device.sleep,
             rested_at: None,
             fastboot,
             port_at,
@@ -2012,12 +2017,12 @@ impl<'a> Pages<'a> {
             // refresh.
             self.surface.speed_up()?;
             self.rested_at = None;
-        } else if self.surface.is_on() {
+        } else if self.sleep && self.surface.is_on() {
             // With the backlight off, the panel rests, and the touch
             // controller following it stops drawing power.
             self.surface.rest()?;
             self.rested_at = Some(Instant::now());
-        } else if self.rested_at.is_some_and(|at| at.elapsed() >= REST) {
+        } else if self.sleep && self.rested_at.is_some_and(|at| at.elapsed() >= REST) {
             // Rested long enough, the display goes off: the panel and the
             // display processor feeding it stop drawing power.
             self.surface.turn_off()?;
@@ -2123,7 +2128,8 @@ impl<'a> Pages<'a> {
             Some(sh) => !sh.waiting()?,
             None => false,
         };
-        Ok(self.surface.is_off()
+        Ok(self.sleep
+            && self.surface.is_off()
             && !busy
             && !self.fastboot
             && !self.sideloading
