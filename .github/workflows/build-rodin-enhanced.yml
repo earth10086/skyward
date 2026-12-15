@@ -177,26 +177,55 @@ jobs:
           merge-multiple: true
           if-no-files-found: error
 
+      - name: Resolve the adapted kernel version
+        id: kernel
+        run: |
+          set -euo pipefail
+          # A workflow_call from the tracking workflow supplies the real
+          # release it just built.  A manual run reads the last release the
+          # tracking workflow recorded in .github/rodin-kernel-release.txt.
+          tag="${{ inputs.kernel-tag }}"
+          version="${{ inputs.kernel-version }}"
+          url="${{ inputs.kernel-release-url }}"
+          record=".github/rodin-kernel-release.txt"
+          if [ -z "$version" ] && [ -f "$record" ]; then
+            line="$(sed -n '3p' "$record" || true)"
+            if [ -n "$line" ] && [ "$line" != "unknown" ]; then
+              tag="$(printf '%s\n' "$line" | awk '{print $1}')"
+              version="$(printf '%s\n' "$line" | awk '{print $2}')"
+              url="$(printf '%s\n' "$line" | awk '{print $3}')"
+            fi
+          fi
+          if [ -z "$version" ]; then
+            tag=""
+            version="baseline"
+            url=""
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Resolved kernel: tag=$tag version=$version url=$url"
+
       - name: Write the release notes
         env:
-          KERNEL_TAG: ${{ inputs.kernel-tag }}
-          KERNEL_VERSION: ${{ inputs.kernel-version }}
-          KERNEL_URL: ${{ inputs.kernel-release-url }}
+          KERNEL_TAG: ${{ steps.kernel.outputs.tag }}
+          KERNEL_VERSION: ${{ steps.kernel.outputs.version }}
+          KERNEL_URL: ${{ steps.kernel.outputs.url }}
           IMAGE: ${{ needs.build.outputs.name }}.img
         run: |
           set -euo pipefail
           {
-            echo "## Skyward recovery for Redmi Turbo 4 (rodin)"
+            echo "## Skyward recovery for Redmi Turbo 4 (rodin) - 增强内核版"
             echo
-            if [ -n "$KERNEL_TAG" ]; then
+            if [ "$KERNEL_VERSION" != "baseline" ]; then
               echo "适配内核：**Xiaomi_Rodin_Kernel_Enhance $KERNEL_TAG (Linux $KERNEL_VERSION)**"
               echo
               echo "- 内核 Release：$KERNEL_URL"
               echo "- 已用该内核源码编译并替换匹配的 .ko 模块，重新打包 vendor_boot"
             else
-              echo "适配内核：**仓库当前签入的模块集（官方 HyperOS4 内核 Linux 6.6.118）**"
+              echo "适配内核：**基线模块集（暂无 Xiaomi_Rodin_Kernel_Enhance 追踪记录）**"
               echo
-              echo "- 未指定 Xiaomi_Rodin_Kernel_Enhance release；使用仓库当前签入的 .ko 模块集"
+              echo "- 使用仓库当前签入的 .ko 模块集；定时追踪链路发布后将自动生成匹配内核版本的 release"
               echo "- 基于官方 vendor_boot 打包，platform ramdisk、DTB、cmdline、bootconfig 保持原样"
             fi
             echo
@@ -214,17 +243,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KERNEL_VERSION: ${{ inputs.kernel-version }}
+          KERNEL_VERSION: ${{ steps.kernel.outputs.version }}
         run: |
           set -euo pipefail
           ts=$(date -u +%Y%m%d-%H%M%S)
-          if [ -n "$KERNEL_VERSION" ]; then
-            tag="rodin-$KERNEL_VERSION-$ts"
-            title="rodin $KERNEL_VERSION - $ts"
-          else
-            tag="rodin-6.6.118-$ts"
-            title="rodin 6.6.118 (stock modules) - $ts"
-          fi
+          tag="rodin-enhanced-$KERNEL_VERSION-$ts"
+          title="rodin enhanced $KERNEL_VERSION - $ts"
           # Never pass --draft/--prerelease: every build published here is a
           # full release. The adapted kernel version is in the title, the tag
           # and the release notes above.
