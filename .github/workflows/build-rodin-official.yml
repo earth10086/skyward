@@ -13,13 +13,9 @@ name: Build rodin vendor_boot (official 6.6.118)
 # and its title, tag and notes name the official kernel version it matches.
 
 on:
+  # Manual only, with no inputs: clicking "Run workflow" builds and publishes
+  # a full release immediately.  No form needs to be filled in.
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish a GitHub release with the built image
-        type: boolean
-        required: false
-        default: true
 
 permissions:
   contents: write
@@ -132,7 +128,6 @@ jobs:
 
   release:
     name: Publish the release
-    if: inputs.publish != false
     needs: build
     runs-on: ubuntu-24.04
     steps:
