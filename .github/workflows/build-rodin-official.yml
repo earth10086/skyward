@@ -1,0 +1,188 @@
+name: Build rodin vendor_boot (official 6.6.118)
+
+# Build and publish the Skyward recovery vendor_boot for the one device this
+# fork supports: rodin (Redmi Turbo 4, HyperOS4), locked to the stock
+# HyperOS4 kernel (Linux 6.6.118).
+#
+# This branch deliberately does NOT track Xiaomi_Rodin_Kernel_Enhance: the
+# platform fragment and every .ko in the recovery overlay stay at the stock
+# 6.6.118 vermagic, and the stock platform ramdisk is kept bit-for-bit.
+#
+# This workflow is MANUAL ONLY: never let a push or a tag start it.
+# Every published build is a full release, never a draft or pre-release,
+# and its title, tag and notes name the official kernel version it matches.
+
+on:
+  # Manual only, with no inputs: clicking "Run workflow" builds and publishes
+  # a full release immediately.  No form needs to be filled in.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  PARTITION_SIZE: 67108864
+  KERNEL_VERSION: 6.6.118
+
+jobs:
+  build:
+    name: Build the rodin vendor_boot
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.pack.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Assert the stock 6.6.118 modules
+        run: |
+          set -euo pipefail
+          # This branch must never ship modules built for the enhanced kernel.
+          if grep -rl "6\.6\.164" devices/rodin/overlay >/dev/null; then
+            echo "::error::enhanced-kernel modules found in the recovery overlay"
+            exit 1
+          fi
+          bad=0
+          while IFS= read -r ko; do
+            v="$(strings "$ko" | grep -m1 '^vermagic=' || true)"
+            case "$v" in
+              *"6.6.118-android15-8-g54a15cf3acba-4k"*) ;;
+              # focaltech_touch_rodin.ko is the e1bac13 verified touch module.
+              *"6.6.77-android15-8-g358a69b2ec0f-4k"*) ;;
+              *) echo "::error::unexpected vermagic in $ko: $v"; bad=1 ;;
+            esac
+          done < <(find devices/rodin/overlay -name '*.ko' -type f | sort)
+          [ "$bad" -eq 0 ] || exit 1
+          echo "Recovery overlay modules are all stock 6.6.118 (plus the verified 6.6.77 touch module)."
+
+      - name: Lint and test
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Build the recovery service for the phone
+        run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
+
+      # It runs as a second system's first program, before any library is
+      # there to load.
+      - name: Build the second system's first program, static
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
+
+      - name: Install the packer's Python dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-lz4 python3-fonttools
+
+      - name: Pack the vendor_boot
+        id: pack
+        run: |
+          set -euo pipefail
+          name="skyward-rodin-official-$KERNEL_VERSION-${GITHUB_SHA::7}-vendor_boot"
+          mkdir -p out
+          # The full upstream font is ~19 MB and does not fit in the 64 MiB
+          # vendor_boot partition; subset it to the UI's characters first.
+          # The subset is a build artefact, never checked in.
+          python3 tools/rodin/subset-font.py --out "$RUNNER_TEMP/MiSansVF-subset.ttf"
+          # No --platform-overlay: the stock platform ramdisk stays bit-for-bit.
+          python3 tools/rodin/repack.py \
+            --base devices/rodin/vendor_boot.img \
+            --binary target/aarch64-linux-android/release/skyward \
+            --system-init target/system-init/aarch64-linux-android/release/system-init \
+            --config devices/rodin.toml \
+            --overlay devices/rodin/overlay \
+            --font "$RUNNER_TEMP/MiSansVF-subset.ttf" \
+            --mono resources/fonts/KirkMono-Regular.ttf \
+            --mono-license resources/fonts/KirkMono-OFL.txt \
+            --out "out/$name.img"
+          size=$(stat -c%s "out/$name.img")
+          [ "$size" -le "$PARTITION_SIZE" ] || { echo "::error::image is $size bytes"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+
+      # The image is the whole partition, flashed as it is, and most of it
+      # is the room the recovery leaves empty; it is handed out zipped.
+      - name: Zip the image and sum it
+        working-directory: out
+        env:
+          NAME: ${{ steps.pack.outputs.name }}
+        run: |
+          set -euo pipefail
+          zip -9 "$NAME.zip" "$NAME.img"
+          sha256sum -- "$NAME.zip" > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: |
+            out/${{ steps.pack.outputs.name }}.zip
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: images
+          merge-multiple: true
+          if-no-files-found: error
+
+      - name: Write the release notes
+        env:
+          IMAGE: ${{ needs.build.outputs.name }}.img
+        run: |
+          set -euo pipefail
+          {
+            echo "## Skyward recovery for Redmi Turbo 4 (rodin) - 官方内核版"
+            echo
+            echo "适配内核：**官方 HyperOS4 内核 (Linux $KERNEL_VERSION)**"
+            echo
+            echo "- 内核版本：\`6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k\`"
+            echo "- 模块 vermagic：\`6.6.118-android15-8-g54a15cf3acba-4k\`（官方 vendor_dlkm / platform fragment / recovery overlay）"
+            echo "- 基于官方 vendor_boot 打包，platform ramdisk、DTB、cmdline、bootconfig 保持原样"
+            echo "- **不适配** Xiaomi_Rodin_Kernel_Enhance (6.6.164)；该内核请使用 \`main\` 分支"
+            echo
+            echo "### 刷入"
+            echo '```'
+            echo 'fastboot getvar current-slot'
+            echo 'fastboot flash vendor_boot_<a|b>' "$IMAGE"
+            echo 'fastboot reboot recovery'
+            echo '```'
+            echo
+            echo "zip 内为带 AVB hash footer 的完整 64 MiB vendor_boot 分区镜像；SHA256SUMS 为压缩包校验值。"
+          } > RELEASE_NOTES.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ts=$(date -u +%Y%m%d-%H%M%S)
+          tag="rodin-official-$KERNEL_VERSION-$ts"
+          title="rodin official $KERNEL_VERSION - $ts"
+          # Never pass --draft/--prerelease: every build published here is a
+          # full release. The official kernel version is in the title, the tag
+          # and the release notes above.
+          gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md \
+            --target "$GITHUB_SHA" \
+            images/*.zip images/SHA256SUMS
+          state=$(gh release view "$tag" --json isPrerelease,isDraft --jq '[.isPrerelease,.isDraft] | @tsv')
+          if [ "$state" != "$(printf 'false\tfalse')" ]; then
+            echo "::error::$tag is not a full release (isPrerelease/isDraft: $state)"
+            exit 1
+          fi
+          echo "Published full release $tag ($title)."

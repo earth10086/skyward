@@ -16,33 +16,11 @@ name: Build rodin vendor_boot (enhanced kernel)
 # Every published build is a full release, never a draft or pre-release.
 
 on:
+  # Manual run has no inputs: clicking "Run workflow" packages whatever
+  # module set is checked in (currently the stock 6.6.118 overlay) and
+  # publishes a full release naming that version.  The tracking workflow
+  # calls this same file via workflow_call with freshly built modules.
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish a GitHub release with the built image
-        type: boolean
-        required: false
-        default: true
-      kernel-tag:
-        description: Xiaomi_Rodin_Kernel_Enhance release the modules were built for
-        type: string
-        required: false
-        default: ""
-      kernel-version:
-        description: Linux version of that kernel release (e.g. 6.6.164)
-        type: string
-        required: false
-        default: ""
-      kernel-release-url:
-        description: URL of that kernel release, for the release notes
-        type: string
-        required: false
-        default: ""
-      modules-artifact:
-        description: Name of an artifact holding kernel-matched .ko files
-        type: string
-        required: false
-        default: ""
   workflow_call:
     inputs:
       publish:
