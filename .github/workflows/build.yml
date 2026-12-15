@@ -166,7 +166,7 @@ jobs:
             echo "- 内核版本：\`6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k\`"
             echo "- 模块 vermagic：\`6.6.118-android15-8-g54a15cf3acba-4k\`（官方 vendor_dlkm / platform fragment / recovery overlay）"
             echo "- 基于官方 vendor_boot 打包，platform ramdisk、DTB、cmdline、bootconfig 保持原样"
-            echo "- **不适配** Xiaomi_Rodin_Kernel_Enhance (6.6.164)；该内核请使用 \`rodin/conservative\` 分支"
+            echo "- **不适配** Xiaomi_Rodin_Kernel_Enhance (6.6.164)；该内核请使用 \`main\` 分支"
             echo
             echo "### 刷入"
             echo '```'

@@ -5,7 +5,7 @@ to the **stock HyperOS 4 kernel (Linux 6.6.118)**.
 
 ## Kernel policy of this branch
 
-Branch `rodin/official-6.6.118` is forked from `rodin/conservative` and fixes
+Branch `rodin/official-6.6.118` is forked from `main` and fixes
 the kernel target to the official ROM package (`img/`):
 
 | Item | Value |
@@ -18,7 +18,7 @@ The two 6.6.118 strings differ in the official package itself (the GKI kernel
 carries the `-abogki<buildid>` suffix, the vendor modules carry the source
 commit); this branch preserves that stock pairing exactly.
 
-Differences from `rodin/conservative`:
+Differences from `main`:
 
 - The `Xiaomi_Rodin_Kernel_Enhance` (6.6.164) tracking workflow and its
   module-build action, compatibility patches, release record and helper
@@ -28,9 +28,9 @@ Differences from `rodin/conservative`:
   not stock 6.6.118 (with the one 6.6.77 touch exception), and its release
   notes/tags are fixed to `rodin-official-6.6.118-*`.
 - The recovery overlay and Rust sources are byte-identical to
-  `rodin/conservative`; only the CI and the packaging policy differ.
+  `main`; only the CI and the packaging policy differ.
 
-Use `rodin/conservative` if you boot the enhanced 6.6.164 kernel.
+Use `main` if you boot the enhanced 6.6.164 kernel.
 
 ## Why conservative
 
