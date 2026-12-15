@@ -140,6 +140,12 @@ jobs:
             fi
           fi
 
+  # This is the only automatically started workflow here (schedule).  The
+  # job below is reached only when a new kernel release was detected
+  # (changed == 'true') AND the modules were built and committed (both are
+  # in needs).  It then calls the manual-only build workflow with
+  # publish=true, so a full release naming the adapted kernel release and
+  # Linux version is published automatically.
   # The reusable build workflow consumes the same run's module artifact, so
   # it does not depend on the ref the commit above just pushed.
   vendor_boot:

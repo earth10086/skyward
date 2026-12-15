@@ -10,13 +10,12 @@ name: Build rodin vendor_boot (enhanced kernel)
 # the kernel release and version then go into the release notes.  A manual
 # run without those inputs builds whatever module set is checked in.
 #
-# A tag or a manual run publishes a release.  A plain push only produces the
-# artifact, so CI does not create a release on every commit.
+# This workflow is MANUAL ONLY: never let a push or a tag start it.  Only
+# workflow_dispatch (manual) and workflow_call (from the tracking workflow
+# after it detected an update and built the modules) can start a build.
+# Every published build is a full release, never a draft or pre-release.
 
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*", "rodin-*"]
   workflow_dispatch:
     inputs:
       publish:
@@ -72,7 +71,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.kernel-tag }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -188,7 +187,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag' || (github.event_name != 'push' && inputs.publish != false)
+    if: inputs.publish != false
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -218,8 +217,9 @@ jobs:
               echo "- 内核 Release：$KERNEL_URL"
               echo "- 已用该内核源码编译并替换匹配的 .ko 模块，重新打包 vendor_boot"
             else
-              echo "适配内核：**官方 HyperOS4 内核 (Linux 6.6.118)**"
+              echo "适配内核：**仓库当前签入的模块集（官方 HyperOS4 内核 Linux 6.6.118）**"
               echo
+              echo "- 未指定 Xiaomi_Rodin_Kernel_Enhance release；使用仓库当前签入的 .ko 模块集"
               echo "- 基于官方 vendor_boot 打包，platform ramdisk、DTB、cmdline、bootconfig 保持原样"
             fi
             echo
@@ -245,9 +245,18 @@ jobs:
             tag="rodin-$KERNEL_VERSION-$ts"
             title="rodin $KERNEL_VERSION - $ts"
           else
-            tag="rodin-$ts"
-            title="rodin - $ts"
+            tag="rodin-6.6.118-$ts"
+            title="rodin 6.6.118 (stock modules) - $ts"
           fi
+          # Never pass --draft/--prerelease: every build published here is a
+          # full release. The adapted kernel version is in the title, the tag
+          # and the release notes above.
           gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md \
             --target "$GITHUB_SHA" \
             images/*.zip images/SHA256SUMS
+          state=$(gh release view "$tag" --json isPrerelease,isDraft --jq '[.isPrerelease,.isDraft] | @tsv')
+          if [ "$state" != "$(printf 'false\tfalse')" ]; then
+            echo "::error::$tag is not a full release (isPrerelease/isDraft: $state)"
+            exit 1
+          fi
+          echo "Published full release $tag ($title)."
