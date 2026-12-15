@@ -165,7 +165,6 @@ jobs:
 
   release:
     name: Publish the release
-    if: inputs.publish != false
     needs: build
     runs-on: ubuntu-24.04
     steps:
