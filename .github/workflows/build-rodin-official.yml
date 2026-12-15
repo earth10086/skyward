@@ -8,23 +8,15 @@ name: Build rodin vendor_boot (official 6.6.118)
 # platform fragment and every .ko in the recovery overlay stay at the stock
 # 6.6.118 vermagic, and the stock platform ramdisk is kept bit-for-bit.
 #
-# A tag or a manual run publishes a release.  A plain push only produces the
-# artifact, so CI does not create a release on every commit.
+# This workflow is MANUAL ONLY: never let a push or a tag start it.
+# Every published build is a full release, never a draft or pre-release,
+# and its title, tag and notes name the official kernel version it matches.
 
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*", "rodin-*"]
   workflow_dispatch:
     inputs:
       publish:
         description: Publish a GitHub release with the built image
-        type: boolean
-        required: false
-        default: true
-  workflow_call:
-    inputs:
-      publish:
         type: boolean
         required: false
         default: true
@@ -34,7 +26,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -140,7 +132,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag' || (github.event_name != 'push' && inputs.publish != false)
+    if: inputs.publish != false
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -187,6 +179,15 @@ jobs:
           ts=$(date -u +%Y%m%d-%H%M%S)
           tag="rodin-official-$KERNEL_VERSION-$ts"
           title="rodin official $KERNEL_VERSION - $ts"
+          # Never pass --draft/--prerelease: every build published here is a
+          # full release. The official kernel version is in the title, the tag
+          # and the release notes above.
           gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md \
             --target "$GITHUB_SHA" \
             images/*.zip images/SHA256SUMS
+          state=$(gh release view "$tag" --json isPrerelease,isDraft --jq '[.isPrerelease,.isDraft] | @tsv')
+          if [ "$state" != "$(printf 'false\tfalse')" ]; then
+            echo "::error::$tag is not a full release (isPrerelease/isDraft: $state)"
+            exit 1
+          fi
+          echo "Published full release $tag ($title)."
