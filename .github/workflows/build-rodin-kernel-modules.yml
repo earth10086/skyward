@@ -146,7 +146,7 @@ jobs:
     name: Rebuild and publish the vendor_boot
     needs: [resolve, modules, commit]
     if: needs.resolve.outputs.changed == 'true'
-    uses: ./.github/workflows/build.yml
+    uses: ./.github/workflows/build-rodin-enhanced.yml
     with:
       publish: true
       kernel-tag: ${{ needs.resolve.outputs.tag }}

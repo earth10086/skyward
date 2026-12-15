@@ -1,14 +1,17 @@
-name: Build rodin vendor_boot
+name: Build rodin vendor_boot (enhanced kernel)
 
 # Build and publish the Skyward recovery vendor_boot for the one device this
-# fork supports: rodin (Redmi Turbo 4, HyperOS4).  The stock devices/*.toml
-# for every other phone are upstream material and are never built or shipped.
+# fork supports: rodin (Redmi Turbo 4, HyperOS4), adapted to the third-party
+# Xiaomi_Rodin_Kernel_Enhance kernel.  The stock devices/*.toml for every
+# other phone are upstream material and are never built or shipped.
+#
+# build-rodin-kernel-modules.yml tracks the newest kernel release, compiles
+# the matching .ko files and calls this workflow (workflow_call) with them;
+# the kernel release and version then go into the release notes.  A manual
+# run without those inputs builds whatever module set is checked in.
 #
 # A tag or a manual run publishes a release.  A plain push only produces the
-# artifact, so CI does not create a release on every commit.  The same
-# workflow is reusable (workflow_call) by build-rodin-kernel-modules.yml: that
-# caller hands over freshly built, kernel-matched .ko files as an artifact and
-# the kernel release they were built from, which goes into the release notes.
+# artifact, so CI does not create a release on every commit.
 
 on:
   push:
