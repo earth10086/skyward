@@ -26,7 +26,13 @@ const EP_EVENT: &str = "/dev/usb-ffs/mtp/ep3";
 
 /// How much one transfer of a file moves: two of these take turns, one on
 /// the bus while the other is read from the file or written to it.
-const CHUNK: usize = 1 << 20;
+///
+/// This must stay below the gadget UDC's single-GPD buffer limit: MediaTek's
+/// mtu3 rejects any `usb_request` longer than `GPD_BUF_SIZE` (65532) or,
+/// on Gen2-compatible IP, `GPD_BUF_SIZE_EL` (1048572) with `-EOPNOTSUPP`.
+/// 64512 = 63 * 1024 = 126 * 512 fits both, and is a whole number of packets
+/// at both high speed (512) and SuperSpeed (1024).
+const CHUNK: usize = 64512;
 
 /// What a command is read into; one is a single short packet.
 const COMMAND_MAX: usize = 512;
