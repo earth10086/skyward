@@ -143,9 +143,9 @@ jobs:
   # This is the only automatically started workflow here (schedule).  The
   # job below is reached only when a new kernel release was detected
   # (changed == 'true') AND the modules were built and committed (both are
-  # in needs).  It then calls the manual-only build workflow with
-  # publish=true, so a full release naming the adapted kernel release and
-  # Linux version is published automatically.
+  # in needs).  It calls the exact same enhanced build workflow as a manual
+  # run, passing the kernel release it just resolved: release title, notes,
+  # tag, asset naming and full-release assertion are therefore identical.
   # The reusable build workflow consumes the same run's module artifact, so
   # it does not depend on the ref the commit above just pushed.
   vendor_boot:
@@ -154,7 +154,6 @@ jobs:
     if: needs.resolve.outputs.changed == 'true'
     uses: ./.github/workflows/build-rodin-enhanced.yml
     with:
-      publish: true
       kernel-tag: ${{ needs.resolve.outputs.tag }}
       kernel-version: ${{ needs.resolve.outputs.version }}
       kernel-release-url: ${{ needs.resolve.outputs.url }}
