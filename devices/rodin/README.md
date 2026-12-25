@@ -64,8 +64,9 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r29
 cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward --target-dir target/conservative
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/conservative-init
 # repack.py carries the unmodified 20 MB resources/fonts/MiSansVF.ttf verbatim:
-# LZ4 HC-12 compression plus dedup against the always-loaded platform fragment
-# keeps the image inside the 64 MiB partition with ~774 KiB of headroom.
+# LZ4 HC-12 compression, canonicalization against the always-loaded platform
+# fragment, internal duplicate symlinks and cross-fragment dedup keep the
+# compressed vendor ramdisk under the device's ~60 MiB initrd ceiling.
 python3 tools/rodin/repack.py \
   --base devices/rodin/vendor_boot.img \
   --binary target/conservative/aarch64-linux-android/release/skyward \

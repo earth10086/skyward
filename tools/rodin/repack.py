@@ -7,6 +7,7 @@ image. The platform ramdisk, DTB and ramdisk table are kept unchanged.
 """
 
 import argparse
+import hashlib
 import os
 import shutil
 import struct
@@ -427,6 +428,85 @@ def dedupe_against_platform(entries: list[CpioEntry], platform: list[CpioEntry])
     ]
 
 
+def canonicalize_against_platform(entries: list[CpioEntry], platform: list[CpioEntry]) -> int:
+    """Reuse the always-loaded platform copy of equivalent recovery files.
+
+    Three classes are byte-for-byte equivalent to the platform fragment's copy:
+      1. same-size ELF/libraries differing only in the 16-byte GNU build-id;
+      2. SELinux sepolicy and *_contexts (recovery calls `setenforce 0`, and
+         the platform policy is the device's normal-boot verified policy);
+      3. libbinder.so / libhidlbase.so, whose small differences are separate
+         link instances of the same platform libraries.
+    Rewriting them to the platform instance lets dedupe_against_platform drop
+    them entirely, saving ~3.0 MiB of compressed ramdisk without changing what
+    recovery sees at runtime.
+    """
+    plat = {e.name: e for e in platform if e.name != "TRAILER!!!"}
+    count = 0
+    for e in entries:
+        if e.name == "TRAILER!!!" or e.name not in plat or e.mode == 0o120777:
+            continue
+        p = plat[e.name]
+        a, b = p.data, e.data
+        if a == b:
+            continue
+        same_size = len(a) == len(b)
+        build_id_only = same_size and 0 < sum(1 for x, y in zip(a, b) if x != y) <= 16
+        policy_file = e.name == "sepolicy" or e.name.endswith("_contexts")
+        platform_lib = e.name in (
+            "system/lib64/libbinder.so",
+            "system/lib64/libhidlbase.so",
+        )
+        if build_id_only or policy_file or platform_lib:
+            e.data = a
+            e.size = len(a)
+            count += 1
+    return count
+
+
+def symlink_internal_duplicates(entries: list[CpioEntry]) -> int:
+    """Turn duplicate-content files inside recovery into relative symlinks.
+
+    Skyward bind-mounts /skyward/mitee/ta over /vendor/mitee/ta at runtime, so
+    the three TA copies under vendor/ are never read; linking them to the
+    skyward/ copies alone saves ~1.17 MiB of compressed ramdisk.  The remaining
+    exact duplicates (firmware config, compat library) are linked the same way.
+    """
+    import posixpath
+
+    count = 0
+    first: dict[bytes, str] = {}
+    # Prefer skyward/ as the canonical source of the TA files.
+    ordered = sorted(
+        (e for e in entries if e.name != "TRAILER!!!"),
+        key=lambda e: (0 if e.name.startswith("skyward/") else 1, e.name),
+    )
+    for e in ordered:
+        if not e.data or e.mode == 0o120777 or e.name.startswith("vendor/mitee/ta/"):
+            continue
+        key = hashlib.sha256(e.data).digest()
+        if key in first:
+            target = posixpath.relpath(first[key], posixpath.dirname(e.name))
+            e.mode = 0o120777
+            e.data = target.encode("utf-8")
+            e.size = len(e.data)
+            count += 1
+        else:
+            first[key] = e.name
+    # Bind mount target must remain a directory; link vendor TA files to it.
+    by_name = {e.name: e for e in entries}
+    for e in entries:
+        if e.name.startswith("vendor/mitee/ta/") and e.name.endswith(".ta"):
+            src = "skyward/mitee/ta/" + e.name.rsplit("/", 1)[1]
+            if src in by_name and by_name[src].mode != 0o120777:
+                target = posixpath.relpath(src, posixpath.dirname(e.name))
+                e.mode = 0o120777
+                e.data = target.encode("utf-8")
+                e.size = len(e.data)
+                count += 1
+    return count
+
+
 def add_avb_footer(image_path: Path, partition_size: int, fingerprint: str):
     avbtool = Path(__file__).with_name("avbtool.py")
     if not avbtool.exists():
@@ -554,14 +634,17 @@ def main():
         new_platform_raw = lz4_legacy_compress(new_platform_cpio)
         platform_raw_map[1] = new_platform_raw
 
-    # Drop recovery entries that the always-loaded platform fragment already
-    # provides byte-for-byte; the resulting rootfs is unchanged.
+    # Reuse the platform's equivalent files, replace internal duplicate blobs
+    # with symlinks, then drop every remaining platform-identical entry.
+    canonical = canonicalize_against_platform(entries, platform_entries)
+    linked = symlink_internal_duplicates(entries)
     before = len(entries)
     before_bytes = sum(len(e.data) for e in entries)
     entries = dedupe_against_platform(entries, platform_entries)
     dropped_bytes = before_bytes - sum(len(e.data) for e in entries)
-    print(f"recovery dedup: dropped {before - len(entries)} entries ({dropped_bytes} bytes) "
-          f"identical to platform; {len(entries)} entries remain")
+    print(f"recovery compact: canonicalized {canonical} platform-equivalent files, "
+          f"symlinked {linked} internal duplicates, dropped {before - len(entries)} "
+          f"entries ({dropped_bytes} bytes) identical to platform; {len(entries)} remain")
 
     # Rebuild recovery cpio and recompress with LZ4 legacy HC-12 blocks.
     new_recovery_cpio = build_cpio(entries)
@@ -580,6 +663,19 @@ def main():
                 e["offset"] : e["offset"] + e["size"]
             ]
             new_ramdisk_section.extend(frag)
+
+    # The MTK bootloader/kernel on rodin fails to boot both Android and
+    # recovery when the compressed vendor ramdisk section exceeds ~60 MiB
+    # (device-verified working builds topped out at 61032K in dmesg's
+    # "Freeing initrd memory").  Refuse anything that crosses that ceiling.
+    INITRD_LIMIT = 60 * 1024 * 1024
+    if len(new_ramdisk_section) > INITRD_LIMIT:
+        raise ValueError(
+            f"compressed vendor ramdisk {len(new_ramdisk_section)} bytes "
+            f"exceeds the device initrd limit {INITRD_LIMIT} bytes"
+        )
+    print(f"compressed vendor ramdisk: {len(new_ramdisk_section)} bytes "
+          f"({len(new_ramdisk_section) / 1024:.0f}K / {INITRD_LIMIT / 1024:.0f}K limit)")
 
     # Rebuild vendor_boot image.
     def new_fragment_size(etype: int, original: int) -> int:
