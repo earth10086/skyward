@@ -103,7 +103,7 @@ jobs:
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
 
       - name: Install the packer's Python dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-lz4 python3-fonttools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-lz4
 
       - name: Pack the vendor_boot
         id: pack
@@ -115,17 +115,16 @@ jobs:
           [ -z "$KERNEL_VERSION" ] || suffix="-$KERNEL_VERSION"
           name="skyward-rodin${suffix}-${GITHUB_SHA::7}-vendor_boot"
           mkdir -p out
-          # The full upstream font is ~19 MB and does not fit in the 64 MiB
-          # vendor_boot partition; subset it to the UI's characters first.
-          # The subset is a build artefact, never checked in.
-          python3 tools/rodin/subset-font.py --out "$RUNNER_TEMP/MiSansVF-subset.ttf"
+          # Carry the unmodified 20 MB upstream MiSansVF.ttf verbatim.  LZ4
+          # HC-12 compression plus dedup against the always-loaded platform
+          # fragment makes it fit in the 64 MiB partition with ~774 KiB spare.
           args=(
             --base devices/rodin/vendor_boot.img
             --binary target/aarch64-linux-android/release/skyward
             --system-init target/system-init/aarch64-linux-android/release/system-init
             --config devices/rodin.toml
             --overlay devices/rodin/overlay
-            --font "$RUNNER_TEMP/MiSansVF-subset.ttf"
+            --font resources/fonts/MiSansVF.ttf
             --mono resources/fonts/KirkMono-Regular.ttf
             --mono-license resources/fonts/KirkMono-OFL.txt
             --out "out/$name.img"

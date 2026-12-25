@@ -54,17 +54,83 @@ def lz4_legacy_decompress(data: bytes) -> bytes:
 
 
 def lz4_legacy_compress(data: bytes, block_size: int = 8 * 1024 * 1024) -> bytes:
-    """Compress data into an LZ4 legacy frame."""
+    """Compress data into an LZ4 legacy frame using HC-12 blocks.
+
+    Stock rodin fragments were compressed with LZ4 HC; HC blocks keep the
+    identical legacy frame/block format (decompressed by stock LZ4) while
+    saving ~6 MiB on the 72 MiB platform/recovery cpios.  Together with
+    cross-fragment deduplication, that headroom carries the unmodified
+    20 MB upstream variable font inside the 64 MiB vendor_boot partition.
+    """
     import lz4.block
 
     out = bytearray(LZ4_LEGACY_MAGIC)
     for i in range(0, len(data), block_size):
         block = data[i : i + block_size]
-        comp = lz4.block.compress(block, store_size=False)
+        comp = lz4.block.compress(
+            block, store_size=False, mode="high_compression", compression=12
+        )
         out.extend(struct.pack("<I", len(comp)))
         out.extend(comp)
     out.extend(struct.pack("<I", 0))
     return bytes(out)
+
+
+def full_font_summary(data: bytes) -> dict:
+    """Read glyph/cmap/variation-axis metadata from a TTF with stdlib only."""
+    num_tables = struct.unpack_from(">H", data, 4)[0]
+    tables = {}
+    for i in range(num_tables):
+        tag, _, off, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+        tables[tag] = (off, length)
+    out = {
+        "num_glyphs": struct.unpack_from(">H", data, tables[b"maxp"][0] + 4)[0],
+        "codepoints": 0,
+        "axes": [],
+    }
+    codes: set[int] = set()
+    cm = tables[b"cmap"][0]
+    _, sub_count = struct.unpack_from(">HH", data, cm)
+    for i in range(sub_count):
+        platform, _, sub_off = struct.unpack_from(">HHI", data, cm + 4 + 8 * i)
+        if platform not in (0, 3):
+            continue
+        p = cm + sub_off
+        fmt = struct.unpack_from(">H", data, p)[0]
+        if fmt == 12:
+            for g in range(struct.unpack_from(">I", data, p + 12)[0]):
+                start, end = struct.unpack_from(">II", data, p + 16 + 12 * g)
+                if end - start < 65536:
+                    codes.update(range(start, end + 1))
+        elif fmt == 4:
+            segs = struct.unpack_from(">H", data, p + 6)[0] // 2
+            ends = p + 14
+            starts = ends + 2 * segs + 2
+            for s in range(segs):
+                start = struct.unpack_from(">H", data, starts + 2 * s)[0]
+                end = struct.unpack_from(">H", data, ends + 2 * s)[0]
+                if end < 0xFFFF and start <= end:
+                    codes.update(range(start, end + 1))
+    out["codepoints"] = len(codes)
+    out["has_ji"] = ord("玑") in codes
+    fv = tables[b"fvar"][0]
+    axes_off = struct.unpack_from(">H", data, fv + 4)[0]
+    axis_count = struct.unpack_from(">H", data, fv + 8)[0]
+    axis_size = struct.unpack_from(">H", data, fv + 10)[0]
+    out["axes"] = [
+        data[fv + axes_off + axis_size * i : fv + axes_off + axis_size * i + 4].decode("ascii")
+        for i in range(axis_count)
+    ]
+    return out
+
+
+def require_full_font(data: bytes) -> dict:
+    """Refuse any subset or non-variable font so no UI text can render as tofu."""
+    s = full_font_summary(data)
+    if (s["codepoints"] < 29571 or s["num_glyphs"] != 29773
+            or s["axes"] != ["wght"] or not s["has_ji"]):
+        raise ValueError(f"font must be the unmodified upstream MiSansVF.ttf: {s}")
+    return s
 
 
 class CpioEntry:
@@ -344,6 +410,23 @@ def replace_or_add_in(entries: list[CpioEntry], name: str, mode: int, data: byte
     entries.insert(-1, CpioEntry(name, mode, len(data), data))
 
 
+def dedupe_against_platform(entries: list[CpioEntry], platform: list[CpioEntry]) -> list[CpioEntry]:
+    """Drop recovery entries already provided verbatim by the platform fragment.
+
+    In vendor_boot v4 the bootloader always loads the type=1 platform fragment
+    (including in recovery mode) and appends the type=2 recovery fragment last.
+    A recovery entry whose path, mode and bytes match its platform counterpart
+    is therefore redundant: removing it produces the exact same rootfs, and
+    frees 7,274,539 bytes of cpio data for the complete UI font.
+    """
+    plat = {e.name: e for e in platform if e.name != "TRAILER!!!"}
+    return [
+        e for e in entries
+        if e.name == "TRAILER!!!" or e.name not in plat
+        or plat[e.name].mode != e.mode or plat[e.name].data != e.data
+    ]
+
+
 def add_avb_footer(image_path: Path, partition_size: int, fingerprint: str):
     avbtool = Path(__file__).with_name("avbtool.py")
     if not avbtool.exists():
@@ -385,8 +468,24 @@ def main():
     info = read_vendor_boot(args.base)
     table_entries = info["table_entries"]
     recovery_entry = next((e for e in table_entries if e["type"] == 2), None)
+    platform_entry = next((e for e in table_entries if e["type"] == 1), None)
     if recovery_entry is None:
         raise ValueError("vendor_boot has no RECOVERY fragment")
+    if platform_entry is None:
+        raise ValueError("vendor_boot has no PLATFORM fragment")
+
+    # The unmodified upstream font is carried verbatim; reject any subset so
+    # no character can silently turn into a tofu box ("口").
+    font_data = args.font.read_bytes()
+    font = require_full_font(font_data)
+    print(f"full font: {len(font_data)} bytes, {font['codepoints']} codepoints, "
+          f"{font['num_glyphs']} glyphs, axes={font['axes']}")
+
+    # Decompress the always-loaded platform fragment for cross-fragment dedup.
+    platform_raw = info["ramdisk_section"][
+        platform_entry["offset"] : platform_entry["offset"] + platform_entry["size"]
+    ]
+    platform_entries = parse_cpio(lz4_legacy_decompress(platform_raw))
 
     # Decompress recovery fragment.
     recovery_raw = info["ramdisk_section"][
@@ -399,7 +498,7 @@ def main():
     replace_or_add_in(entries, "system/bin/recovery", 0o100755, args.binary.read_bytes())
     replace_or_add_in(entries, "skyward/device.toml", 0o100644, normalize_text("device.toml", args.config.read_bytes()))
     replace_or_add_in(entries, "skyward/system-init", 0o100755, args.system_init.read_bytes())
-    replace_or_add_in(entries, "skyward/MiSansVF.ttf", 0o100644, args.font.read_bytes())
+    replace_or_add_in(entries, "skyward/MiSansVF.ttf", 0o100644, font_data)
     replace_or_add_in(entries, "skyward/KirkMono-Regular.ttf", 0o100644, args.mono.read_bytes())
     replace_or_add_in(entries, "skyward/KirkMono-OFL.txt", 0o100644, args.mono_license.read_bytes())
 
@@ -446,25 +545,27 @@ def main():
     # bloat the ramdisk. In the cpio the paths are res/, res/images/, ...
     entries = [e for e in entries if not (e.name == "res" or e.name.startswith("res/"))]
 
-    # Rebuild recovery cpio and recompress.
-    new_recovery_cpio = build_cpio(entries)
-    new_recovery_raw = lz4_legacy_compress(new_recovery_cpio)
-
-    # Rebuild platform ramdisk fragment if --platform-overlay is supplied.
+    # Rebuild platform ramdisk fragment if --platform-overlay is supplied, so
+    # dedup compares against the exact platform entries that will be packed.
     platform_raw_map: dict[int, bytes] = {}
     if args.platform_overlay is not None:
-        platform_entry = next((e for e in table_entries if e["type"] == 1), None)
-        if platform_entry is None:
-            raise ValueError("vendor_boot has no PLATFORM fragment but --platform-overlay was supplied")
-        platform_raw = info["ramdisk_section"][
-            platform_entry["offset"] : platform_entry["offset"] + platform_entry["size"]
-        ]
-        platform_cpio = lz4_legacy_decompress(platform_raw)
-        platform_entries = parse_cpio(platform_cpio)
         apply_overlay(platform_entries, args.platform_overlay)
         new_platform_cpio = build_cpio(platform_entries)
         new_platform_raw = lz4_legacy_compress(new_platform_cpio)
         platform_raw_map[1] = new_platform_raw
+
+    # Drop recovery entries that the always-loaded platform fragment already
+    # provides byte-for-byte; the resulting rootfs is unchanged.
+    before = len(entries)
+    before_bytes = sum(len(e.data) for e in entries)
+    entries = dedupe_against_platform(entries, platform_entries)
+    dropped_bytes = before_bytes - sum(len(e.data) for e in entries)
+    print(f"recovery dedup: dropped {before - len(entries)} entries ({dropped_bytes} bytes) "
+          f"identical to platform; {len(entries)} entries remain")
+
+    # Rebuild recovery cpio and recompress with LZ4 legacy HC-12 blocks.
+    new_recovery_cpio = build_cpio(entries)
+    new_recovery_raw = lz4_legacy_compress(new_recovery_cpio)
 
     # Rebuild ramdisk section with the updated fragments in the same order, so
     # table offsets stay consistent even if fragment sizes change.

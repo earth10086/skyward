@@ -63,15 +63,15 @@ them changes the recovery ramdisk even if nothing loads it at runtime.
 export ANDROID_NDK_HOME=/path/to/android-ndk-r29
 cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward --target-dir target/conservative
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/conservative-init
-# The full upstream font (resources/fonts/MiSansVF.ttf) is ~19 MB and does
-# not fit in the 64 MiB partition; generate the ~790 KB subset at build time.
-python3 tools/rodin/subset-font.py --out /tmp/MiSansVF-subset.ttf
+# repack.py carries the unmodified 20 MB resources/fonts/MiSansVF.ttf verbatim:
+# LZ4 HC-12 compression plus dedup against the always-loaded platform fragment
+# keeps the image inside the 64 MiB partition with ~774 KiB of headroom.
 python3 tools/rodin/repack.py \
   --base devices/rodin/vendor_boot.img \
   --binary target/conservative/aarch64-linux-android/release/skyward \
   --system-init target/conservative-init/aarch64-linux-android/release/system-init \
   --config devices/rodin.toml --overlay devices/rodin/overlay \
-  --font /tmp/MiSansVF-subset.ttf \
+  --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf --mono-license resources/fonts/KirkMono-OFL.txt \
   --out out/skyward-rodin-upstream-font-vendor_boot.img
 ```
